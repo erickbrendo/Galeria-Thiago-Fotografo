@@ -1,0 +1,6 @@
+{
+  "name": "Galeria Thiago Carvalho",
+  "description": "Galeria fotográfica privada de envio de amostras, seleção de fotos e entrega em alta resolução de Thiago Carvalho.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

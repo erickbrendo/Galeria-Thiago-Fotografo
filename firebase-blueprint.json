@@ -1,0 +1,377 @@
+{
+  "entities": {
+    "Album": {
+      "title": "Album",
+      "description": "Álbum fotográfico privado de amostras (proofing) ou entrega final (delivery) acessível apenas pelo link exclusivo.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Título do álbum exibido na capa e na abertura."
+        },
+        "clientName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Nome do cliente ou casal do ensaio."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["proofing", "delivery"],
+          "description": "Tipo da página: envio de amostras (proofing) ou entrega final (delivery)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "submitted", "delivered"],
+          "description": "Estado atual do álbum."
+        },
+        "sessionCategory": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Segmento do ensaio (Casal, Gestante, Moda, Corporativo, etc.)."
+        },
+        "sessionDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Data textual do ensaio."
+        },
+        "coverUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "URL ou caminho local da foto de capa horizontal."
+        },
+        "welcomeText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Mensagem de boas-vindas personalizada para o cliente."
+        },
+        "introType": {
+          "type": "string",
+          "enum": ["cinematic", "minimal", "video"],
+          "description": "Estilo da animação ou vídeo de abertura em tela cheia."
+        },
+        "introDuration": {
+          "type": "number",
+          "description": "Duração em segundos da abertura (entre 3 e 15)."
+        },
+        "introHeadline": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Título principal exibido durante a abertura."
+        },
+        "introSubheadline": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Frase complementar exibida durante a abertura."
+        },
+        "introVideoUrl": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "URL de vídeo selfie opcional do fotógrafo para a abertura."
+        },
+        "musicTitle": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Nome da trilha musical exibida no player."
+        },
+        "musicPreset": {
+          "type": "string",
+          "enum": ["romantic-piano", "gentle-strings", "editorial-ambient", "custom-url", "none"],
+          "description": "Trilha ambiente selecionada ou URL de áudio personalizada."
+        },
+        "musicUrl": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "URL de áudio MP3 opcional."
+        },
+        "themeBgColor": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Cor hexadecimal de fundo do álbum."
+        },
+        "themeTextColor": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Cor hexadecimal principal do texto."
+        },
+        "themeAccentColor": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Cor hexadecimal de destaque para ações e detalhes."
+        },
+        "themeTitleFont": {
+          "type": "string",
+          "enum": ["Great Vibes", "Alex Brush", "Dancing Script", "Cormorant Garamond", "Playfair Display"],
+          "description": "Fonte cursiva ou serifada para os títulos do álbum."
+        },
+        "themeBodyFont": {
+          "type": "string",
+          "enum": ["Lora", "Plus Jakarta Sans", "Times New Roman", "Arial"],
+          "description": "Fonte clássica para textos gerais do álbum."
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identificador do fotógrafo proprietário."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "clientName",
+        "type",
+        "status",
+        "sessionCategory",
+        "sessionDate",
+        "coverUrl",
+        "welcomeText",
+        "introType",
+        "introDuration",
+        "introHeadline",
+        "introSubheadline",
+        "introVideoUrl",
+        "musicTitle",
+        "musicPreset",
+        "musicUrl",
+        "themeBgColor",
+        "themeTextColor",
+        "themeAccentColor",
+        "themeTitleFont",
+        "themeBodyFont",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AlbumPhoto": {
+      "title": "AlbumPhoto",
+      "description": "Fotografia pertencente a um álbum privado com marcações de seleção, favorita, indicação do fotógrafo e comentário de tratamento.",
+      "type": "object",
+      "properties": {
+        "albumId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "order": {
+          "type": "number"
+        },
+        "aspect": {
+          "type": "string",
+          "enum": ["landscape", "portrait", "square"]
+        },
+        "photographerPick": {
+          "type": "boolean",
+          "description": "Indicação do fotógrafo (ícone de câmera)."
+        },
+        "clientSelected": {
+          "type": "boolean",
+          "description": "Caixa de marcação de foto escolhida pelo cliente."
+        },
+        "clientFavorite": {
+          "type": "boolean",
+          "description": "Ícone coração indicando foto favorita para edição prioritária."
+        },
+        "clientComment": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Comentário de orientação de tratamento digitado pelo cliente."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "albumId",
+        "title",
+        "url",
+        "order",
+        "aspect",
+        "photographerPick",
+        "clientSelected",
+        "clientFavorite",
+        "clientComment",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Avaliação pública deixada por um cliente sobre o trabalho do fotógrafo Thiago Carvalho.",
+      "type": "object",
+      "properties": {
+        "clientName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Nome obrigatório do cliente avaliador."
+        },
+        "sessionType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "rating": {
+          "type": "number",
+          "description": "Nota de 1 a 5 estrelas."
+        },
+        "comment": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1000
+        },
+        "isPublished": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["clientName", "sessionType", "rating", "comment", "isPublished", "createdAt"]
+    },
+    "StudioProfile": {
+      "title": "StudioProfile",
+      "description": "Informações institucionais públicas do menu fixo (Sobre o Fotógrafo, Contato, Portfólio e Dicas).",
+      "type": "object",
+      "properties": {
+        "photographerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "aboutPhotoUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "aboutHeadline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "aboutBio": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 3000
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "whatsappMessage": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "instagramHandle": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "contactEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "portfolioItems": {
+          "type": "array",
+          "description": "Lista limitada (máx. 12) de fotos do portfólio por segmento."
+        },
+        "tips": {
+          "type": "array",
+          "description": "Lista limitada (máx. 12) de dicas sobre preparação e uso das fotos."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "photographerName",
+        "aboutPhotoUrl",
+        "aboutHeadline",
+        "aboutBio",
+        "whatsappNumber",
+        "whatsappMessage",
+        "instagramHandle",
+        "contactEmail",
+        "city",
+        "portfolioItems",
+        "tips",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Registro RBAC de administradores autorizados do estúdio.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/albums/{albumId}": {
+      "schema": { "$ref": "#/entities/Album" },
+      "description": "Álbuns privados acessíveis apenas por link direto (get) ou listados pelo fotógrafo administrador."
+    },
+    "/albums/{albumId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/AlbumPhoto" },
+      "description": "Fotografias de cada álbum privado."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Avaliações deixadas por clientes com nome obrigatório."
+    },
+    "/studioProfile/{profileId}": {
+      "schema": { "$ref": "#/entities/StudioProfile" },
+      "description": "Perfil público do fotógrafo (Sobre, Contato, Portfólio, Dicas)."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Coleção restrita de administradores."
+    }
+  }
+}

@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Lora', Georgia, 'Times New Roman', serif;
+  }
+
+  body {
+    background-color: #ffffff;
+    color: #1c1917;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4 {
+    text-wrap: balance;
+  }
+}
+
+.font-cursive-great {
+  font-family: 'Great Vibes', cursive;
+}
+
+.font-cursive-alex {
+  font-family: 'Alex Brush', cursive;
+}
+
+.font-cursive-dancing {
+  font-family: 'Dancing Script', cursive;
+}
+
+.font-serif-cormorant {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+}
+
+.font-serif-playfair {
+  font-family: 'Playfair Display', Georgia, serif;
+}
+
+.font-body-lora {
+  font-family: 'Lora', 'Times New Roman', serif;
+}
+
+.font-body-jakarta {
+  font-family: 'Plus Jakarta Sans', Arial, sans-serif;
+}
+
+.font-body-times {
+  font-family: 'Times New Roman', Times, serif;
+}
+
+.font-body-arial {
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+/* Proofing image protection */
+.protected-photo {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+
+.protected-photo img {
+  pointer-events: none;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+/* Subtle Ken Burns animation for 5-second album opening */
+@keyframes kenBurnsSlow {
+  0% {
+    transform: scale(1.02);
+  }
+  100% {
+    transform: scale(1.12);
+  }
+}
+
+.animate-ken-burns {
+  animation: kenBurnsSlow 6.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ken-burns {
+    animation: none;
+  }
+}

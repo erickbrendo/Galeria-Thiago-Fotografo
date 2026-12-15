@@ -1,0 +1,316 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'erickbrendo1998@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidAlbum(data) {
+      return data.keys().hasAll([
+        'title', 'clientName', 'type', 'status', 'sessionCategory', 'sessionDate',
+        'coverUrl', 'welcomeText', 'introType', 'introDuration', 'introHeadline',
+        'introSubheadline', 'introVideoUrl', 'musicTitle', 'musicPreset', 'musicUrl',
+        'themeBgColor', 'themeTextColor', 'themeAccentColor', 'themeTitleFont',
+        'themeBodyFont', 'ownerId', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'title', 'clientName', 'type', 'status', 'sessionCategory', 'sessionDate',
+        'coverUrl', 'welcomeText', 'introType', 'introDuration', 'introHeadline',
+        'introSubheadline', 'introVideoUrl', 'musicTitle', 'musicPreset', 'musicUrl',
+        'themeBgColor', 'themeTextColor', 'themeAccentColor', 'themeTitleFont',
+        'themeBodyFont', 'ownerId', 'createdAt', 'updatedAt'
+      ]) &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+      data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 100 &&
+      data.type in ['proofing', 'delivery'] &&
+      data.status in ['open', 'submitted', 'delivered'] &&
+      data.sessionCategory is string && data.sessionCategory.size() >= 1 && data.sessionCategory.size() <= 60 &&
+      data.sessionDate is string && data.sessionDate.size() >= 1 && data.sessionDate.size() <= 40 &&
+      data.coverUrl is string && data.coverUrl.size() >= 1 && data.coverUrl.size() <= 2000 &&
+      data.welcomeText is string && data.welcomeText.size() >= 1 && data.welcomeText.size() <= 2000 &&
+      data.introType in ['cinematic', 'minimal', 'video'] &&
+      data.introDuration is number && data.introDuration >= 3 && data.introDuration <= 15 &&
+      data.introHeadline is string && data.introHeadline.size() <= 140 &&
+      data.introSubheadline is string && data.introSubheadline.size() <= 200 &&
+      data.introVideoUrl is string && data.introVideoUrl.size() <= 2000 &&
+      data.musicTitle is string && data.musicTitle.size() <= 120 &&
+      data.musicPreset in ['romantic-piano', 'gentle-strings', 'editorial-ambient', 'custom-url', 'none'] &&
+      data.musicUrl is string && data.musicUrl.size() <= 2000 &&
+      isValidHexColor(data.themeBgColor) &&
+      isValidHexColor(data.themeTextColor) &&
+      isValidHexColor(data.themeAccentColor) &&
+      data.themeTitleFont in ['Great Vibes', 'Alex Brush', 'Dancing Script', 'Cormorant Garamond', 'Playfair Display'] &&
+      data.themeBodyFont in ['Lora', 'Plus Jakarta Sans', 'Times New Roman', 'Arial'] &&
+      isValidId(data.ownerId) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPhoto(data, albumId) {
+      return data.keys().hasAll([
+        'albumId', 'title', 'url', 'order', 'aspect', 'photographerPick',
+        'clientSelected', 'clientFavorite', 'clientComment', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'albumId', 'title', 'url', 'order', 'aspect', 'photographerPick',
+        'clientSelected', 'clientFavorite', 'clientComment', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.albumId) && data.albumId == albumId &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+      data.url is string && data.url.size() >= 1 && data.url.size() <= 2000 &&
+      data.order is number && data.order >= 0 && data.order <= 500 &&
+      data.aspect in ['landscape', 'portrait', 'square'] &&
+      data.photographerPick is bool &&
+      data.clientSelected is bool &&
+      data.clientFavorite is bool &&
+      data.clientComment is string && data.clientComment.size() <= 500 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+        'clientName', 'sessionType', 'rating', 'comment', 'isPublished', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'clientName', 'sessionType', 'rating', 'comment', 'isPublished', 'createdAt'
+      ]) &&
+      data.clientName is string && data.clientName.size() >= 2 && data.clientName.size() <= 80 &&
+      data.sessionType is string && data.sessionType.size() >= 1 && data.sessionType.size() <= 60 &&
+      data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+      data.comment is string && data.comment.size() >= 5 && data.comment.size() <= 1000 &&
+      data.isPublished is bool &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidStudioProfile(data) {
+      return data.keys().hasAll([
+        'photographerName', 'aboutPhotoUrl', 'aboutHeadline', 'aboutBio',
+        'whatsappNumber', 'whatsappMessage', 'instagramHandle', 'contactEmail',
+        'city', 'portfolioItems', 'tips', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'photographerName', 'aboutPhotoUrl', 'aboutHeadline', 'aboutBio',
+        'whatsappNumber', 'whatsappMessage', 'instagramHandle', 'contactEmail',
+        'city', 'portfolioItems', 'tips', 'updatedAt'
+      ]) &&
+      data.photographerName is string && data.photographerName.size() >= 1 && data.photographerName.size() <= 100 &&
+      data.aboutPhotoUrl is string && data.aboutPhotoUrl.size() >= 1 && data.aboutPhotoUrl.size() <= 2000 &&
+      data.aboutHeadline is string && data.aboutHeadline.size() >= 1 && data.aboutHeadline.size() <= 160 &&
+      data.aboutBio is string && data.aboutBio.size() >= 1 && data.aboutBio.size() <= 3000 &&
+      data.whatsappNumber is string && data.whatsappNumber.size() <= 30 &&
+      data.whatsappMessage is string && data.whatsappMessage.size() <= 300 &&
+      data.instagramHandle is string && data.instagramHandle.size() <= 60 &&
+      data.contactEmail is string && data.contactEmail.size() <= 120 &&
+      data.city is string && data.city.size() <= 100 &&
+      data.portfolioItems is list && data.portfolioItems.size() <= 12 &&
+      (data.portfolioItems.size() == 0 || data.portfolioItems[0] is map) &&
+      data.tips is list && data.tips.size() <= 12 &&
+      (data.tips.size() == 0 || data.tips[0] is map) &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['role', 'createdAt']) &&
+        data.keys().hasOnly(['role', 'createdAt']) &&
+        data.role == 'admin' &&
+        data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /albums/{albumId}
+    // Private by direct link: only get() is allowed by exact ID; list() is admin-only.
+    // -------------------------------------------------------------------------
+    match /albums/{albumId} {
+      allow get: if isValidId(albumId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(albumId) &&
+        isValidAlbum(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(albumId) &&
+        isValidAlbum(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 1: Admin full update of non-immutable fields
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'clientName', 'type', 'status', 'sessionCategory', 'sessionDate',
+              'coverUrl', 'welcomeText', 'introType', 'introDuration', 'introHeadline',
+              'introSubheadline', 'introVideoUrl', 'musicTitle', 'musicPreset', 'musicUrl',
+              'themeBgColor', 'themeTextColor', 'themeAccentColor', 'themeTitleFont',
+              'themeBodyFont', 'updatedAt'
+            ])
+          ) ||
+          // Tier 2: Client submitting proofing selection (Terminal lock open -> submitted)
+          (
+            existing().type == 'proofing' &&
+            existing().status == 'open' &&
+            incoming().status == 'submitted' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(albumId);
+
+      // -----------------------------------------------------------------------
+      // Subcollection: /albums/{albumId}/photos/{photoId}
+      // Master Gate verifies parent album exists and enforces proofing/open state.
+      // -----------------------------------------------------------------------
+      match /photos/{photoId} {
+        allow get: if isValidId(albumId) && isValidId(photoId) &&
+          exists(/databases/$(database)/documents/albums/$(albumId));
+
+        allow list: if isValidId(albumId) &&
+          resource.data.albumId == albumId &&
+          exists(/databases/$(database)/documents/albums/$(albumId));
+
+        allow create: if isAdmin() &&
+          isValidId(albumId) &&
+          isValidId(photoId) &&
+          isValidPhoto(incoming(), albumId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/albums/$(albumId));
+
+        allow update: if isValidId(albumId) &&
+          isValidId(photoId) &&
+          isValidPhoto(incoming(), albumId) &&
+          incoming().albumId == existing().albumId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            // Tier 1: Admin update of non-immutable photo fields
+            (
+              isAdmin() &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'url', 'order', 'aspect', 'photographerPick',
+                'clientSelected', 'clientFavorite', 'clientComment', 'updatedAt'
+              ])
+            ) ||
+            // Tier 2: Client via private link on an OPEN proofing album can ONLY mark selection, favorite, and retouch comment
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'clientSelected', 'clientFavorite', 'clientComment', 'updatedAt'
+              ]) &&
+              exists(/databases/$(database)/documents/albums/$(albumId)) &&
+              get(/databases/$(database)/documents/albums/$(albumId)).data.type == 'proofing' &&
+              get(/databases/$(database)/documents/albums/$(albumId)).data.status == 'open'
+            )
+          );
+
+        allow delete: if isAdmin() && isValidId(albumId) && isValidId(photoId);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /reviews/{reviewId}
+    // Publicly viewable client reviews; anyone leaving a review must supply their name.
+    // -------------------------------------------------------------------------
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (existing().isPublished == true || isAdmin());
+      allow list: if resource.data.isPublished == true || isAdmin();
+
+      allow create: if isValidId(reviewId) &&
+        isValidReview(incoming()) &&
+        incoming().isPublished == true &&
+        incoming().createdAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(reviewId) &&
+        isValidReview(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['isPublished', 'comment', 'rating', 'sessionType']);
+
+      allow delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /studioProfile/{profileId}
+    // Public studio showcase (About, Contact, Portfolio, Tips); admin-editable only.
+    // -------------------------------------------------------------------------
+    match /studioProfile/{profileId} {
+      allow get: if isValidId(profileId) && profileId == 'main';
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(profileId) &&
+        profileId == 'main' &&
+        isValidStudioProfile(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(profileId) &&
+        profileId == 'main' &&
+        isValidStudioProfile(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'photographerName', 'aboutPhotoUrl', 'aboutHeadline', 'aboutBio',
+          'whatsappNumber', 'whatsappMessage', 'instagramHandle', 'contactEmail',
+          'city', 'portfolioItems', 'tips', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /admins/{uid}
+    // Strictly isolated RBAC collection.
+    // -------------------------------------------------------------------------
+    match /admins/{uid} {
+      allow get: if isAdmin() && isValidId(uid);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(uid) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+  }
+}

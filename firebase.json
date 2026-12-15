@@ -1,0 +1,35 @@
+{
+  "firestore": {
+    "database": "(default)",
+    "location": "southamerica-east1",
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "auth": {
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Galeria Thiago Fotografo",
+        "supportEmail": "erickbrendo1998@gmail.com",
+        "authorizedRedirectUris": [
+          "https://galeria-thiago-fotografo.firebaseapp.com/__/auth/handler",
+          "https://galeria-thiago-fotografo.web.app/__/auth/handler",
+          "http://localhost:3001"
+        ]
+      }
+    }
+  },
+  "hosting": {
+    "public": "dist",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}
