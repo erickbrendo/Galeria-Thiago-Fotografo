@@ -61,10 +61,17 @@
   -webkit-user-drag: none;
 }
 
-.protected-photo img {
+.protected-photo img,
+.protected-photo canvas {
   pointer-events: none;
   -webkit-user-drag: none;
   user-select: none;
+}
+
+@media print {
+  .protected-gallery-root {
+    display: none !important;
+  }
 }
 
 /* Subtle Ken Burns animation for 5-second album opening */

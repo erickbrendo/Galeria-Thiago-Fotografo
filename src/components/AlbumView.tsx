@@ -12,6 +12,7 @@ import {
   MessageSquare,
   Play,
   Send,
+  ShieldCheck,
   Square,
   X,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ import {
   SCHEMA_LIMITS,
 } from '../types';
 import { AlbumMusicPlayer } from './AlbumMusicPlayer';
+import { WatermarkedImage } from './WatermarkedImage';
 
 interface AlbumViewProps {
   album: Album;
@@ -59,6 +61,7 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [savingPhotoId, setSavingPhotoId] = useState<string | null>(null);
   const [submittingSelection, setSubmittingSelection] = useState(false);
+  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [zipProgress, setZipProgress] = useState<{ current: number; total: number; mode: DownloadResolution } | null>(null);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
@@ -121,10 +124,23 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [lightboxIndex, filteredPhotos.length]);
 
+  // Block Ctrl+S / Ctrl+P shortcuts on proofing albums
+  useEffect(() => {
+    if (!isProofing) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && ['s', 'p', 'u'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        showToast('As amostras possuem marca d’água e são protegidas contra download e impressão.');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isProofing]);
+
   const handleBlockedContext = (e: React.MouseEvent) => {
     if (!isProofing) return;
     e.preventDefault();
-    showToast('As amostras estão protegidas contra download. As fotos finais serão liberadas na entrega.');
+    showToast('As amostras possuem marca d’água e estão protegidas contra download sem autorização.');
   };
 
   const handleToggleSelect = async (photo: AlbumPhoto) => {
@@ -231,9 +247,18 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
     }
   };
 
+  const handleRequestFinalizeSelection = () => {
+    if (counts.selected === 0) {
+      showToast('Selecione ao menos uma fotografia antes de concluir sua seleção.');
+      return;
+    }
+    setConfirmSubmitOpen(true);
+  };
+
   const handleFinalizeSelection = async () => {
     if (counts.selected === 0) {
-      showToast('Marque ao menos uma fotografia antes de finalizar sua seleção.');
+      setConfirmSubmitOpen(false);
+      showToast('Selecione ao menos uma fotografia antes de concluir sua seleção.');
       return;
     }
     setSubmittingSelection(true);
@@ -242,7 +267,8 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
         await submitClientProofingSelection(album.id);
       }
       onAlbumChange({ ...album, status: 'submitted' });
-      showToast(`Seleção de ${counts.selected} foto(s) enviada ao fotógrafo Thiago Carvalho!`);
+      setConfirmSubmitOpen(false);
+      showToast(`Seleção concluída! ${counts.selected} foto(s) enviada(s) ao fotógrafo Thiago Carvalho.`);
     } catch {
       showToast('Não foi possível concluir o envio agora. Tente novamente.');
     } finally {
@@ -292,7 +318,9 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
 
   return (
     <article
-      className="min-h-screen pb-24 transition-colors duration-300"
+      className={`min-h-screen pb-32 transition-colors duration-300 ${
+        isProofing ? 'protected-gallery-root' : ''
+      }`}
       style={{
         backgroundColor: album.themeBgColor,
         color: album.themeTextColor,
@@ -424,22 +452,22 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
                   className="inline-flex items-center gap-2 text-xs font-medium px-4 py-2 border"
                   style={{ borderColor: `${album.themeAccentColor}55`, color: album.themeAccentColor }}
                 >
-                  <Check className="w-4 h-4" />
-                  <span>Seleção enviada para tratamento</span>
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Seleção concluída e enviada ao fotógrafo ({counts.selected})</span>
                 </div>
               ) : (
                 <button
                   type="button"
                   disabled={submittingSelection}
-                  onClick={handleFinalizeSelection}
+                  onClick={handleRequestFinalizeSelection}
                   className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
                   style={{ backgroundColor: album.themeAccentColor }}
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>
                     {submittingSelection
-                      ? 'Enviando seleção...'
-                      : `Finalizar e enviar seleção (${counts.selected})`}
+                      ? 'Concluindo seleção...'
+                      : `Concluir Seleção (${counts.selected})`}
                   </span>
                 </button>
               )}
@@ -556,43 +584,58 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
                       isProofing ? 'protected-photo' : ''
                     }`}
                     onContextMenu={handleBlockedContext}
+                    onDragStart={(e) => {
+                      if (isProofing) e.preventDefault();
+                    }}
                     onClick={() => setLightboxIndex(idx)}
                   >
                     {!brokenImages[photo.id] ? (
-                      <img
-                        src={photo.url}
-                        alt={photo.title}
-                        referrerPolicy="no-referrer"
-                        draggable={false}
-                        onError={() =>
-                          setBrokenImages((prev) => ({ ...prev, [photo.id]: true }))
-                        }
-                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                      />
+                      isProofing ? (
+                        <WatermarkedImage
+                          src={photo.url}
+                          alt={photo.title}
+                          watermarkText="THIAGO CARVALHO · AMOSTRA"
+                          objectFit="cover"
+                          onError={() =>
+                            setBrokenImages((prev) => ({ ...prev, [photo.id]: true }))
+                          }
+                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                        />
+                      ) : (
+                        <img
+                          src={photo.url}
+                          alt={photo.title}
+                          referrerPolicy="no-referrer"
+                          draggable={false}
+                          onError={() =>
+                            setBrokenImages((prev) => ({ ...prev, [photo.id]: true }))
+                          }
+                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                        />
+                      )
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-xs text-stone-500 p-4 text-center">
                         {photo.title}
                       </div>
                     )}
 
-                    {/* Proofing protection layer + delicate diagonal proof watermark */}
-                    {isProofing && (
+                    {/* Selected badge overlay in proofing mode */}
+                    {isProofing && photo.clientSelected && (
                       <div
-                        className="absolute inset-0 select-none flex items-center justify-center pointer-events-none"
-                        aria-hidden="true"
+                        className="absolute top-3 left-3 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-white shadow-sm pointer-events-none"
+                        style={{ backgroundColor: album.themeAccentColor }}
                       >
-                        <span className="text-white/25 text-lg sm:text-xl tracking-[0.22em] uppercase -rotate-24 font-serif-cormorant drop-shadow-xs">
-                          Thiago Carvalho · Amostra
-                        </span>
+                        <Check className="w-3 h-3" />
+                        <span>Selecionada</span>
                       </div>
                     )}
 
                     {/* Subtle enlarge hint on hover */}
-                    <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-end justify-between p-3">
-                      <span className="text-[11px] text-white/95 bg-black/45 px-2 py-0.5 tabular-nums">
+                    <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-end justify-between p-3 pointer-events-none">
+                      <span className="text-[11px] text-white/95 bg-black/55 px-2 py-0.5 tabular-nums">
                         {String(photo.order).padStart(2, '0')}
                       </span>
-                      <span className="opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center gap-1 text-[11px] text-white bg-black/55 px-2.5 py-1">
+                      <span className="opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center gap-1 text-[11px] text-white bg-black/60 px-2.5 py-1">
                         <Maximize2 className="w-3 h-3" />
                         Ampliar
                       </span>
@@ -632,7 +675,7 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
                           ) : (
                             <Square className="w-4 h-4" />
                           )}
-                          <span>{photo.clientSelected ? 'Escolhida' : 'Escolher'}</span>
+                          <span>{photo.clientSelected ? 'Selecionada' : 'Escolher foto'}</span>
                         </button>
 
                         <div className="flex items-center gap-1.5">
@@ -839,23 +882,26 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
               className={`relative max-h-full max-w-5xl flex items-center justify-center ${
                 isProofing ? 'protected-photo' : ''
               }`}
+              onDragStart={(e) => {
+                if (isProofing) e.preventDefault();
+              }}
             >
-              <img
-                src={activeLightboxPhoto.url}
-                alt={activeLightboxPhoto.title}
-                referrerPolicy="no-referrer"
-                draggable={false}
-                className="max-h-[70vh] max-w-full object-contain"
-              />
-              {isProofing && (
-                <div
-                  className="absolute inset-0 flex items-center justify-center pointer-events-none select-none"
-                  aria-hidden="true"
-                >
-                  <span className="text-white/25 text-2xl sm:text-3xl tracking-[0.25em] uppercase -rotate-24 font-serif-cormorant">
-                    Thiago Carvalho · Amostra
-                  </span>
-                </div>
+              {isProofing ? (
+                <WatermarkedImage
+                  src={activeLightboxPhoto.url}
+                  alt={activeLightboxPhoto.title}
+                  watermarkText="THIAGO CARVALHO · AMOSTRA"
+                  objectFit="contain"
+                  className="max-h-[70vh] max-w-full object-contain"
+                />
+              ) : (
+                <img
+                  src={activeLightboxPhoto.url}
+                  alt={activeLightboxPhoto.title}
+                  referrerPolicy="no-referrer"
+                  draggable={false}
+                  className="max-h-[70vh] max-w-full object-contain"
+                />
               )}
             </div>
 
@@ -977,6 +1023,101 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* STICKY BOTTOM PROOFING SELECTION BAR */}
+      {isProofing && album.status !== 'submitted' && lightboxIndex === null && (
+        <div
+          className="fixed bottom-0 inset-x-0 z-40 border-t backdrop-blur-md shadow-lg"
+          style={{
+            backgroundColor: `${album.themeBgColor}F2`,
+            borderColor: `${album.themeTextColor}22`,
+            color: album.themeTextColor,
+          }}
+        >
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
+              <span className="inline-flex items-center gap-1.5 font-medium">
+                <CheckSquare className="w-4 h-4" style={{ color: album.themeAccentColor }} />
+                <strong className="tabular-nums">{counts.selected}</strong> de{' '}
+                <span className="tabular-nums">{counts.total}</span> foto(s) selecionada(s) para
+                compra
+              </span>
+              {counts.selected > 0 && filter !== 'selected' && (
+                <button
+                  type="button"
+                  onClick={() => setFilter('selected')}
+                  className="text-xs underline underline-offset-4 opacity-80 hover:opacity-100 cursor-pointer"
+                >
+                  Revisar escolhidas
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={submittingSelection}
+              onClick={handleRequestFinalizeSelection}
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer"
+              style={{ backgroundColor: album.themeAccentColor }}
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>
+                {submittingSelection
+                  ? 'Enviando...'
+                  : `Concluir Seleção (${counts.selected})`}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* CONFIRMATION MODAL FOR "CONCLUIR SELEÇÃO" */}
+      {confirmSubmitOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirmar conclusão da seleção"
+        >
+          <div className="bg-white text-stone-900 border border-stone-200 max-w-md w-full p-6 sm:p-7 space-y-5 shadow-2xl">
+            <div className="space-y-1.5">
+              <p className="text-[11px] uppercase tracking-[0.2em] text-stone-500">
+                Enviar seleção ao fotógrafo
+              </p>
+              <h3 className="font-serif-cormorant text-2xl text-stone-900">
+                Concluir seleção de fotos?
+              </h3>
+              <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
+                Você selecionou <strong className="text-stone-900">{counts.selected}</strong> de{' '}
+                {counts.total} fotografia(s)
+                {counts.favorites > 0 ? ` (${counts.favorites} favorita(s))` : ''}. Ao confirmar, sua
+                seleção será enviada imediatamente para o painel do fotógrafo Thiago Carvalho.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={submittingSelection}
+                onClick={() => setConfirmSubmitOpen(false)}
+                className="px-4 py-2 text-xs border border-stone-300 text-stone-700 hover:border-stone-900 cursor-pointer"
+              >
+                Voltar e revisar
+              </button>
+              <button
+                type="button"
+                disabled={submittingSelection}
+                onClick={handleFinalizeSelection}
+                className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                style={{ backgroundColor: album.themeAccentColor }}
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{submittingSelection ? 'Enviando...' : 'Confirmar e Enviar'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

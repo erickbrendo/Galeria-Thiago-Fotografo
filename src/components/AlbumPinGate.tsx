@@ -128,7 +128,7 @@ export const AlbumPinGate: React.FC<AlbumPinGateProps> = ({
 
         <div className="space-y-2">
           <p className="text-[11px] tracking-[0.24em] uppercase opacity-60">
-            Álbum Privado Protegido por PIN
+            Álbum Privado · Protegido por Senha
           </p>
           <h1
             className="text-4xl sm:text-5xl font-normal leading-tight"
@@ -137,7 +137,7 @@ export const AlbumPinGate: React.FC<AlbumPinGateProps> = ({
             {album.title}
           </h1>
           <p className="text-xs sm:text-sm opacity-75 leading-relaxed pt-1">
-            Digite o PIN de 4 dígitos enviado pelo fotógrafo para acessar sua galeria exclusiva.
+            Digite a senha (PIN de 4 dígitos) enviada pelo fotógrafo para acessar sua galeria exclusiva.
           </p>
         </div>
 

@@ -3,6 +3,8 @@ import { signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   Camera,
   Check,
+  CheckCircle2,
+  ClipboardList,
   Cloud,
   Copy,
   ExternalLink,
@@ -16,6 +18,7 @@ import {
   RefreshCw,
   Sparkles,
   Trash2,
+  Unlock,
   Upload,
   Video,
 } from 'lucide-react';
@@ -68,7 +71,7 @@ interface PhotographerStudioProps {
   onOpenAlbumSlug: (slug: string) => void;
 }
 
-type StudioTab = 'albums' | 'editor' | 'profile';
+type StudioTab = 'albums' | 'selections' | 'editor' | 'profile';
 
 type AlbumFieldErrorKey =
   | 'title'
@@ -143,6 +146,15 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
   const [driveModalMode, setDriveModalMode] = useState<'photos' | 'cover' | null>(null);
   const photoFileInputRef = useRef<HTMLInputElement | null>(null);
   const coverFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Client selections review state
+  const [activeSelectionAlbumId, setActiveSelectionAlbumId] = useState<string | null>(null);
+  const [selectionPhotos, setSelectionPhotos] = useState<AlbumPhoto[]>([]);
+  const [loadingSelectionPhotos, setLoadingSelectionPhotos] = useState(false);
+  const [selectionFilter, setSelectionFilter] = useState<'selected' | 'favorites' | 'all'>(
+    'selected'
+  );
+  const [copiedNamesAlbumId, setCopiedNamesAlbumId] = useState<string | null>(null);
 
   const clearFieldError = (field: AlbumFieldErrorKey) => {
     setFieldErrors((prev) => {
@@ -760,6 +772,76 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
     }
   };
 
+  const handleInspectClientSelection = async (album: Album) => {
+    setActiveSelectionAlbumId(album.id);
+    setSelectionFilter('selected');
+    setTab('selections');
+    setLoadingSelectionPhotos(true);
+    setErrorMessage(null);
+    try {
+      const photos = await fetchAlbumPhotos(album.id, false);
+      setSelectionPhotos(photos);
+    } catch {
+      setSelectionPhotos([]);
+      setErrorMessage('Não foi possível carregar as fotos selecionadas deste álbum.');
+    } finally {
+      setLoadingSelectionPhotos(false);
+    }
+  };
+
+  const handleCopySelectedPhotoNames = async (album: Album, photos: AlbumPhoto[]) => {
+    const selected = photos.filter((p) => p.clientSelected);
+    if (selected.length === 0) return;
+    const text = selected
+      .map((p) => `${String(p.order).padStart(2, '0')} - ${p.title}${p.clientFavorite ? ' ★' : ''}`)
+      .join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedNamesAlbumId(album.id);
+      setStatusMessage(
+        `Lista com ${selected.length} foto(s) selecionada(s) de "${album.clientName}" copiada!`
+      );
+      window.setTimeout(() => setCopiedNamesAlbumId(null), 2200);
+    } catch {
+      setStatusMessage(`Fotos selecionadas: ${selected.map((p) => p.title).join(', ')}`);
+    }
+  };
+
+  const handleReopenProofingAlbum = async (album: Album) => {
+    try {
+      await updateAlbumAdmin(album.id, { status: 'open' });
+      await loadAlbums();
+      setStatusMessage(`Álbum "${album.title}" reaberto para o cliente ajustar a seleção.`);
+    } catch {
+      setErrorMessage('Não foi possível reabrir este álbum agora.');
+    }
+  };
+
+  // Auto-select the first submitted (or proofing) album when entering the Selections tab
+  useEffect(() => {
+    if (tab !== 'selections' || !isAdmin) return;
+    const proofingList = albums.filter((a) => a.type === 'proofing');
+    if (proofingList.length === 0) {
+      setActiveSelectionAlbumId(null);
+      setSelectionPhotos([]);
+      return;
+    }
+    const existing = proofingList.find((a) => a.id === activeSelectionAlbumId);
+    const target =
+      existing ??
+      proofingList.find((a) => a.status === 'submitted') ??
+      proofingList[0];
+
+    if (target && (target.id !== activeSelectionAlbumId || selectionPhotos.length === 0)) {
+      setActiveSelectionAlbumId(target.id);
+      setLoadingSelectionPhotos(true);
+      fetchAlbumPhotos(target.id, false)
+        .then((photos) => setSelectionPhotos(photos))
+        .catch(() => setSelectionPhotos([]))
+        .finally(() => setLoadingSelectionPhotos(false));
+    }
+  }, [tab, albums, isAdmin]);
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingProfile(true);
@@ -866,28 +948,41 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
         </div>
 
         {/* Studio Navigation Tabs */}
-        <div className="flex items-center gap-2 border-b border-stone-200">
-          {(
-            [
-              ['albums', `Álbuns Privados (${albums.length})`],
-              ['editor', editingAlbumId ? 'Editar Álbum Selecionado' : 'Criar / Personalizar Álbum'],
-              ['profile', 'Editar Menu Fixo (Sobre · Contato · Portfólio · Dicas)'],
-            ] as [StudioTab, string][]
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={`px-4 py-2.5 text-xs font-medium border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
-                tab === id
-                  ? 'border-stone-900 text-stone-950'
-                  : 'border-transparent text-stone-500 hover:text-stone-900'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {(() => {
+          const submittedCount = albums.filter(
+            (a) => a.type === 'proofing' && a.status === 'submitted'
+          ).length;
+          return (
+            <div className="flex items-center gap-2 border-b border-stone-200 overflow-x-auto">
+              {(
+                [
+                  ['albums', `Álbuns Privados (${albums.length})`],
+                  ['selections', `Seleções Recebidas (${submittedCount})`],
+                  ['editor', editingAlbumId ? 'Editar Álbum Selecionado' : 'Criar / Personalizar Álbum'],
+                  ['profile', 'Editar Menu Fixo (Sobre · Contato · Portfólio · Dicas)'],
+                ] as [StudioTab, string][]
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setTab(id)}
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                    tab === id
+                      ? 'border-stone-900 text-stone-950'
+                      : 'border-transparent text-stone-500 hover:text-stone-900'
+                  }`}
+                >
+                  <span>{label}</span>
+                  {id === 'selections' && submittedCount > 0 && (
+                    <span className="inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-700 text-white rounded-full">
+                      {submittedCount}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          );
+        })()}
 
         {statusMessage && (
           <div className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 px-4 py-3">
@@ -903,6 +998,28 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
         {/* TAB 1: ALBUMS LIST */}
         {tab === 'albums' && (
           <section className="space-y-6">
+            {albums.some((a) => a.type === 'proofing' && a.status === 'submitted') && (
+              <div className="bg-emerald-50 border border-emerald-200 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-xs sm:text-sm text-emerald-950">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+                  <span>
+                    Você tem{' '}
+                    <strong>
+                      {albums.filter((a) => a.type === 'proofing' && a.status === 'submitted').length}
+                    </strong>{' '}
+                    seleção(ões) concluída(s) por clientes aguardando sua conferência!
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTab('selections')}
+                  className="px-4 py-2 text-xs font-medium bg-emerald-800 text-white hover:bg-emerald-900 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Ver Fotos Selecionadas
+                </button>
+              </div>
+            )}
+
             {loadingAlbums ? (
               <p className="text-sm text-stone-500 py-8">Carregando álbuns privados...</p>
             ) : albums.length === 0 ? (
@@ -948,6 +1065,12 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                           className="w-full h-full object-cover"
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                        {album.type === 'proofing' && album.status === 'submitted' && (
+                          <div className="absolute top-3 left-3 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-emerald-700 text-white shadow-sm">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Seleção Concluída</span>
+                          </div>
+                        )}
                         <div className="absolute bottom-3 left-4 right-4 text-white">
                           <p className="text-[11px] opacity-85">
                             {album.type === 'proofing' ? 'Envio de Amostras' : 'Entrega Final'} ·{' '}
@@ -1043,22 +1166,33 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                         </button>
                       </div>
 
+                      {album.type === 'proofing' && album.status === 'submitted' && (
+                        <button
+                          type="button"
+                          onClick={() => handleInspectClientSelection(album)}
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium bg-emerald-800 text-white hover:bg-emerald-900 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Ver Fotos Selecionadas pelo Cliente</span>
+                        </button>
+                      )}
+
                       <div className="flex items-center justify-between gap-2 pt-1">
                         <button
                           type="button"
                           onClick={() => handleEditAlbum(album)}
                           className="text-xs underline underline-offset-4 text-stone-700 hover:text-stone-950 cursor-pointer"
                         >
-                          Editar & Ver Escolhas
+                          Editar Álbum
                         </button>
 
                         {album.type === 'proofing' && (
                           <button
                             type="button"
-                            onClick={() => handleConvertProofToDelivery(album)}
+                            onClick={() => handleInspectClientSelection(album)}
                             className="text-xs text-stone-700 hover:text-stone-950 underline underline-offset-4 cursor-pointer"
                           >
-                            Gerar Entrega
+                            Ver Escolhas
                           </button>
                         )}
 
@@ -1076,6 +1210,325 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                 ))}
               </div>
             )}
+          </section>
+        )}
+
+        {/* TAB 1.5: CLIENT SELECTIONS REVIEW (ALBUMS WITH SELECTED PHOTOS) */}
+        {tab === 'selections' && (
+          <section className="space-y-6">
+            {(() => {
+              const submittedProofing = albums.filter(
+                (a) => a.type === 'proofing' && a.status === 'submitted'
+              );
+              const openProofing = albums.filter(
+                (a) => a.type === 'proofing' && a.status !== 'submitted'
+              );
+              const activeAlbum = albums.find((a) => a.id === activeSelectionAlbumId) ?? null;
+              const selectedOnly = selectionPhotos.filter((p) => p.clientSelected);
+              const favoritesOnly = selectionPhotos.filter((p) => p.clientFavorite);
+              const commentedCount = selectionPhotos.filter((p) => p.clientComment?.trim()).length;
+              const displayedPhotos =
+                selectionFilter === 'selected'
+                  ? selectedOnly
+                  : selectionFilter === 'favorites'
+                    ? favoritesOnly
+                    : selectionPhotos;
+
+              if (submittedProofing.length === 0 && openProofing.length === 0) {
+                return (
+                  <div className="bg-white border border-stone-200 p-10 text-center space-y-3">
+                    <p className="font-serif-cormorant text-2xl text-stone-900">
+                      Nenhum álbum de amostras criado ainda
+                    </p>
+                    <p className="text-xs sm:text-sm text-stone-600 max-w-md mx-auto">
+                      Crie um álbum de amostras, envie o link + PIN para o cliente e assim que ele
+                      clicar em <strong>Concluir Seleção</strong>, as fotos escolhidas aparecerão
+                      automaticamente aqui.
+                    </p>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                  {/* Left Sidebar: Submitted & In-progress Proofing Albums */}
+                  <aside className="lg:col-span-4 space-y-4">
+                    <div className="bg-white border border-stone-200 p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h2 className="text-xs font-semibold uppercase tracking-wider text-emerald-900">
+                          Seleções Concluídas ({submittedProofing.length})
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={loadAlbums}
+                          title="Atualizar lista"
+                          className="text-xs text-stone-500 hover:text-stone-900 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Atualizar</span>
+                        </button>
+                      </div>
+
+                      {submittedProofing.length === 0 ? (
+                        <p className="text-xs text-stone-500 py-3">
+                          Nenhum cliente clicou em “Concluir Seleção” ainda.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {submittedProofing.map((album) => {
+                            const isCurrent = album.id === activeAlbum?.id;
+                            return (
+                              <button
+                                key={album.id}
+                                type="button"
+                                onClick={() => handleInspectClientSelection(album)}
+                                className={`w-full text-left p-3 border transition-colors cursor-pointer ${
+                                  isCurrent
+                                    ? 'border-emerald-700 bg-emerald-50/70'
+                                    : 'border-stone-200 hover:border-stone-500 bg-white'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <p className="text-sm font-medium text-stone-900 truncate">
+                                    {album.title}
+                                  </p>
+                                  <span className="text-[10px] font-semibold px-2 py-0.5 bg-emerald-700 text-white shrink-0">
+                                    Concluída
+                                  </span>
+                                </div>
+                                <p className="text-xs text-stone-600 mt-0.5 truncate">
+                                  Cliente: {album.clientName}
+                                </p>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {openProofing.length > 0 && (
+                      <div className="bg-white border border-stone-200 p-4 space-y-3">
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-500">
+                          Aguardando cliente concluir ({openProofing.length})
+                        </h3>
+                        <div className="space-y-2">
+                          {openProofing.map((album) => {
+                            const isCurrent = album.id === activeAlbum?.id;
+                            return (
+                              <button
+                                key={album.id}
+                                type="button"
+                                onClick={() => handleInspectClientSelection(album)}
+                                className={`w-full text-left p-3 border transition-colors cursor-pointer ${
+                                  isCurrent
+                                    ? 'border-stone-900 bg-stone-50'
+                                    : 'border-stone-200 hover:border-stone-500 bg-white'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <p className="text-sm font-medium text-stone-900 truncate">
+                                    {album.title}
+                                  </p>
+                                  <span className="text-[10px] px-2 py-0.5 bg-stone-200 text-stone-700 shrink-0">
+                                    Em aberto
+                                  </span>
+                                </div>
+                                <p className="text-xs text-stone-500 mt-0.5 truncate">
+                                  Cliente: {album.clientName}
+                                </p>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </aside>
+
+                  {/* Right Main Panel: Selected Photos of Active Album */}
+                  <div className="lg:col-span-8 bg-white border border-stone-200 p-6 space-y-6">
+                    {!activeAlbum ? (
+                      <p className="text-sm text-stone-500 text-center py-12">
+                        Selecione um álbum ao lado para visualizar as fotos escolhidas pelo cliente.
+                      </p>
+                    ) : (
+                      <>
+                        {/* Album Header + Summary Stats */}
+                        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 border-b border-stone-200 pb-5">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`text-[11px] font-medium px-2.5 py-0.5 ${
+                                  activeAlbum.status === 'submitted'
+                                    ? 'bg-emerald-100 text-emerald-900'
+                                    : 'bg-stone-100 text-stone-700'
+                                }`}
+                              >
+                                {activeAlbum.status === 'submitted'
+                                  ? '✓ Seleção concluída pelo cliente'
+                                  : 'Em andamento (cliente ainda não clicou em Concluir Seleção)'}
+                              </span>
+                              <span className="text-xs text-stone-500">
+                                {activeAlbum.sessionCategory} · {activeAlbum.sessionDate}
+                              </span>
+                            </div>
+                            <h2 className="font-serif-cormorant text-3xl text-stone-900">
+                              {activeAlbum.title}
+                            </h2>
+                            <p className="text-xs text-stone-600">
+                              Cliente: <strong className="text-stone-900">{activeAlbum.clientName}</strong>
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={selectedOnly.length === 0}
+                              onClick={() => handleCopySelectedPhotoNames(activeAlbum, selectionPhotos)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-stone-300 text-stone-800 hover:border-stone-900 disabled:opacity-40 cursor-pointer"
+                            >
+                              <ClipboardList className="w-3.5 h-3.5" />
+                              <span>
+                                {copiedNamesAlbumId === activeAlbum.id
+                                  ? 'Lista copiada!'
+                                  : 'Copiar lista de fotos'}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={selectedOnly.length === 0}
+                              onClick={() => handleConvertProofToDelivery(activeAlbum)}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-stone-900 text-white hover:bg-stone-800 disabled:opacity-40 cursor-pointer"
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                              <span>Gerar Álbum de Entrega ({selectedOnly.length})</span>
+                            </button>
+
+                            {activeAlbum.status === 'submitted' && (
+                              <button
+                                type="button"
+                                onClick={() => handleReopenProofingAlbum(activeAlbum)}
+                                title="Permite ao cliente alterar a seleção novamente"
+                                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs text-stone-600 hover:text-stone-950 border border-stone-200 hover:border-stone-400 cursor-pointer"
+                              >
+                                <Unlock className="w-3.5 h-3.5" />
+                                <span>Reabrir seleção</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Stats Row */}
+                        <div className="grid grid-cols-3 gap-3">
+                          <div className="bg-emerald-50 border border-emerald-200 p-3.5 text-center">
+                            <p className="text-2xl font-semibold text-emerald-900 tabular-nums">
+                              {selectedOnly.length}
+                            </p>
+                            <p className="text-[11px] text-emerald-800">
+                              Selecionadas (de {selectionPhotos.length})
+                            </p>
+                          </div>
+                          <div className="bg-stone-50 border border-stone-200 p-3.5 text-center">
+                            <p className="text-2xl font-semibold text-stone-900 tabular-nums">
+                              {favoritesOnly.length}
+                            </p>
+                            <p className="text-[11px] text-stone-600">Favoritas (prioridade)</p>
+                          </div>
+                          <div className="bg-stone-50 border border-stone-200 p-3.5 text-center">
+                            <p className="text-2xl font-semibold text-stone-900 tabular-nums">
+                              {commentedCount}
+                            </p>
+                            <p className="text-[11px] text-stone-600">Com comentários</p>
+                          </div>
+                        </div>
+
+                        {/* Filter pills */}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {(
+                            [
+                              ['selected', `Somente Selecionadas (${selectedOnly.length})`],
+                              ['favorites', `Favoritas (${favoritesOnly.length})`],
+                              ['all', `Todas do Álbum (${selectionPhotos.length})`],
+                            ] as const
+                          ).map(([key, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => setSelectionFilter(key)}
+                              className={`px-3.5 py-1.5 text-xs border cursor-pointer transition-colors ${
+                                selectionFilter === key
+                                  ? 'bg-stone-900 text-white border-stone-900'
+                                  : 'bg-white text-stone-700 border-stone-300 hover:border-stone-900'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Selected Photos Grid */}
+                        {loadingSelectionPhotos ? (
+                          <div className="py-12 flex items-center justify-center gap-2 text-xs text-stone-500">
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Carregando fotos selecionadas...</span>
+                          </div>
+                        ) : displayedPhotos.length === 0 ? (
+                          <p className="text-xs text-stone-500 text-center py-10 border border-stone-200">
+                            Nenhuma fotografia marcada neste filtro.
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                            {displayedPhotos.map((photo) => (
+                              <div
+                                key={photo.id}
+                                className={`border overflow-hidden flex flex-col ${
+                                  photo.clientSelected
+                                    ? 'border-emerald-600 bg-emerald-50/20'
+                                    : 'border-stone-200 bg-white'
+                                }`}
+                              >
+                                <div className="relative aspect-[4/3] bg-stone-100 overflow-hidden">
+                                  <img
+                                    src={photo.url}
+                                    alt={photo.title}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                  <span className="absolute bottom-2 left-2 text-[11px] bg-black/65 text-white px-2 py-0.5 tabular-nums">
+                                    #{String(photo.order).padStart(2, '0')}
+                                  </span>
+                                  {photo.clientSelected && (
+                                    <span className="absolute top-2 left-2 inline-flex items-center gap-1 text-[10px] font-semibold bg-emerald-700 text-white px-2 py-0.5">
+                                      <Check className="w-3 h-3" />
+                                      Escolhida
+                                    </span>
+                                  )}
+                                  {photo.clientFavorite && (
+                                    <span className="absolute top-2 right-2 p-1 bg-white/90 text-red-700">
+                                      <Heart className="w-3.5 h-3.5" fill="#B91C1C" />
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="p-3 space-y-1.5 flex-1 flex flex-col justify-between">
+                                  <p className="text-xs font-medium text-stone-900 truncate">
+                                    {photo.title}
+                                  </p>
+                                  {photo.clientComment && (
+                                    <p className="text-[11px] text-stone-700 bg-amber-50 border border-amber-200 px-2 py-1.5 leading-snug">
+                                      “{photo.clientComment}”
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </section>
         )}
 
