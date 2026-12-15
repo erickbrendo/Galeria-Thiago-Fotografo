@@ -417,7 +417,7 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Camera className="w-3.5 h-3.5" />
-                  <strong className="tabular-nums font-medium">{counts.photographer}</strong> indicações do fotógrafo
+                  <strong className="tabular-nums font-medium">{counts.photographer}</strong> sugerida(s) pelo fotógrafo
                 </span>
               </div>
 
@@ -454,7 +454,7 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
                   { id: 'all', label: `Todas (${counts.total})` },
                   { id: 'selected', label: `Escolhidas (${counts.selected})` },
                   { id: 'favorites', label: `Favoritas (${counts.favorites})` },
-                  { id: 'photographer', label: `Indicações do Fotógrafo (${counts.photographer})` },
+                  { id: 'photographer', label: `Sugeridas pelo Fotógrafo (${counts.photographer})` },
                 ] as { id: ProofFilter; label: string }[]
               ).map((tab) => {
                 const active = filter === tab.id;
@@ -547,9 +547,12 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
                   key={photo.id}
                   className="flex flex-col border transition-colors"
                   style={{
-                    borderColor: photo.clientSelected && isProofing
-                      ? album.themeAccentColor
-                      : `${album.themeTextColor}1C`,
+                    borderColor:
+                      photo.clientSelected && isProofing
+                        ? album.themeAccentColor
+                        : photo.photographerPick
+                          ? '#D97706'
+                          : `${album.themeTextColor}1C`,
                   }}
                 >
                   {/* Image container */}
@@ -581,6 +584,14 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
                       >
                         <Check className="w-3 h-3" />
                         <span>Selecionada</span>
+                      </div>
+                    )}
+
+                    {/* Photographer suggestion badge overlay visible to client */}
+                    {photo.photographerPick && (
+                      <div className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium bg-stone-950/85 text-amber-200 border border-amber-300/50 backdrop-blur-xs shadow-sm pointer-events-none">
+                        <Camera className="w-3 h-3 text-amber-300" />
+                        <span>Sugerida pelo fotógrafo</span>
                       </div>
                     )}
 
@@ -657,35 +668,35 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
                             />
                           </button>
 
-                          {/* 3. Camera icon: Indicação do fotógrafo */}
+                          {/* 3. Camera icon: Sugerida pelo fotógrafo */}
                           <button
                             type="button"
                             onClick={() => handleTogglePhotographerPick(photo)}
                             title={
                               photo.photographerPick
-                                ? 'Indicação do fotógrafo Thiago Carvalho'
+                                ? 'Foto sugerida pelo fotógrafo Thiago Carvalho'
                                 : isAdmin
-                                  ? 'Marcar como indicação do fotógrafo'
-                                  : 'Espaço reservado para indicação do fotógrafo'
+                                  ? 'Marcar como sugerida pelo fotógrafo'
+                                  : 'Espaço reservado para sugestão do fotógrafo'
                             }
-                            aria-label="Indicação do fotógrafo"
+                            aria-label="Sugerida pelo fotógrafo"
                             className="inline-flex items-center gap-1.5 px-2.5 py-2.5 border transition-colors cursor-pointer"
                             style={{
                               borderColor: photo.photographerPick
-                                ? album.themeAccentColor
+                                ? '#B45309'
                                 : `${album.themeTextColor}24`,
                               backgroundColor: photo.photographerPick
-                                ? `${album.themeAccentColor}18`
+                                ? 'rgba(217, 119, 6, 0.12)'
                                 : 'transparent',
                               color: photo.photographerPick
-                                ? album.themeAccentColor
+                                ? '#92400E'
                                 : `${album.themeTextColor}66`,
                             }}
                           >
                             <Camera className="w-4 h-4" />
                             {photo.photographerPick && (
                               <span className="text-[11px] font-medium whitespace-nowrap">
-                                Indicação
+                                Sugerida
                               </span>
                             )}
                           </button>
@@ -800,6 +811,12 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
               </span>
               <span aria-hidden="true">·</span>
               <span className="truncate">{activeLightboxPhoto.title}</span>
+              {activeLightboxPhoto.photographerPick && (
+                <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-medium bg-amber-500/20 text-amber-200 border border-amber-300/40 shrink-0">
+                  <Camera className="w-3 h-3" />
+                  <span>Sugerida pelo fotógrafo</span>
+                </span>
+              )}
             </div>
 
             <button
@@ -904,8 +921,8 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
                     <Camera className="w-4 h-4" />
                     <span>
                       {activeLightboxPhoto.photographerPick
-                        ? 'Indicação do Thiago'
-                        : 'Fotógrafo'}
+                        ? 'Sugerida pelo fotógrafo'
+                        : 'Sugestão'}
                     </span>
                   </button>
                 </div>

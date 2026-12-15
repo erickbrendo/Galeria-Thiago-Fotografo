@@ -2428,6 +2428,10 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                   <strong className="text-stone-900">{editingPhotos.length}</strong> fotografia(s) no
                   álbum
                 </span>
+                <span className="inline-flex items-center gap-1 text-amber-800">
+                  <Camera className="w-3.5 h-3.5" />
+                  <strong>{editingPhotos.filter((p) => p.photographerPick).length}</strong> sugerida(s)
+                </span>
               </div>
 
               {/* Photos List */}
@@ -2468,14 +2472,18 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                           <button
                             type="button"
                             onClick={() => handleTogglePhotographerPickInStudio(photo)}
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 border cursor-pointer ${
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 border cursor-pointer transition-colors ${
                               photo.photographerPick
-                                ? 'bg-stone-900 text-white border-stone-900'
-                                : 'border-stone-300 text-stone-600'
+                                ? 'bg-amber-600 text-white border-amber-700'
+                                : 'border-stone-300 text-stone-600 hover:border-stone-900'
                             }`}
                           >
                             <Camera className="w-3 h-3" />
-                            <span>Indicação</span>
+                            <span>
+                              {photo.photographerPick
+                                ? 'Sugerida pelo fotógrafo'
+                                : 'Marcar como sugerida'}
+                            </span>
                           </button>
 
                           {photo.clientSelected && (
