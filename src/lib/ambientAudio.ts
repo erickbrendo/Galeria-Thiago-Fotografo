@@ -46,6 +46,34 @@ const PROGRESSIONS: Record<Exclude<MusicPreset, 'custom-url' | 'none'>, ChordPro
   },
 };
 
+let sharedAudioCtx: AudioContext | null = null;
+
+function getOrCreateAudioContext(): AudioContext | null {
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new AudioCtx();
+  }
+  return sharedAudioCtx;
+}
+
+/**
+ * Call synchronously inside a user gesture (e.g. clicking "Desbloquear Álbum")
+ * so browsers allow automatic background music immediately when the album opens.
+ */
+export function unlockWebAudio(): void {
+  try {
+    const ctx = getOrCreateAudioContext();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+  } catch {
+    // Ignore audio context restrictions
+  }
+}
+
 export class AmbientSoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -54,12 +82,24 @@ export class AmbientSoundEngine {
   private isRunning = false;
   private muted = false;
 
-  public start(preset: Exclude<MusicPreset, 'custom-url' | 'none'>) {
+  public async start(preset: Exclude<MusicPreset, 'custom-url' | 'none'>): Promise<boolean> {
     this.stop();
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) return false;
 
-    this.ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        return false;
+      }
+    }
+
+    if (ctx.state !== 'running') {
+      return false;
+    }
+
+    this.ctx = ctx;
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = this.muted ? 0 : 1;
     this.masterGain.connect(this.ctx.destination);
@@ -104,6 +144,7 @@ export class AmbientSoundEngine {
 
     triggerChord();
     this.timerId = window.setInterval(triggerChord, prog.tempoMs);
+    return true;
   }
 
   public setMuted(mute: boolean) {
@@ -119,11 +160,15 @@ export class AmbientSoundEngine {
       window.clearInterval(this.timerId);
       this.timerId = null;
     }
-    if (this.ctx) {
-      this.ctx.close().catch(() => {});
-      this.ctx = null;
+    if (this.masterGain) {
+      try {
+        this.masterGain.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
       this.masterGain = null;
     }
+    this.ctx = null;
   }
 }
 

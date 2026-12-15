@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Music, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { AmbientSoundEngine } from '../lib/ambientAudio';
 import { MusicPreset } from '../types';
@@ -9,6 +9,7 @@ interface AlbumMusicPlayerProps {
   customUrl: string;
   accentColor: string;
   textColor: string;
+  autoPlay?: boolean;
 }
 
 export const AlbumMusicPlayer: React.FC<AlbumMusicPlayerProps> = ({
@@ -17,14 +18,49 @@ export const AlbumMusicPlayer: React.FC<AlbumMusicPlayerProps> = ({
   customUrl,
   accentColor,
   textColor,
+  autoPlay = true,
 }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const engineRef = useRef<AmbientSoundEngine | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const userPausedRef = useRef(false);
+  const isMutedRef = useRef(isMuted);
+  isMutedRef.current = isMuted;
 
   const useCustomAudio = preset === 'custom-url' && Boolean(customUrl);
+
+  const startPlayback = useCallback(async (): Promise<boolean> => {
+    if (preset === 'none') return false;
+
+    if (useCustomAudio) {
+      const audioEl = audioRef.current;
+      if (!audioEl) return false;
+      audioEl.muted = isMutedRef.current;
+      try {
+        await audioEl.play();
+        setIsPlaying(true);
+        return true;
+      } catch {
+        setIsPlaying(false);
+        return false;
+      }
+    }
+
+    if (!engineRef.current) {
+      engineRef.current = new AmbientSoundEngine();
+    }
+
+    const synthPreset =
+      preset === 'gentle-strings' || preset === 'editorial-ambient'
+        ? preset
+        : 'romantic-piano';
+    engineRef.current.setMuted(isMutedRef.current);
+    const started = await engineRef.current.start(synthPreset);
+    setIsPlaying(started);
+    return started;
+  }, [preset, useCustomAudio]);
 
   useEffect(() => {
     return () => {
@@ -36,7 +72,11 @@ export const AlbumMusicPlayer: React.FC<AlbumMusicPlayerProps> = ({
   }, []);
 
   useEffect(() => {
-    // Stop playback when switching albums or tracks
+    let cancelled = false;
+    let cleanupInteraction: (() => void) | null = null;
+
+    // Reset playback when switching albums or tracks
+    userPausedRef.current = false;
     engineRef.current?.stop();
     if (audioRef.current) {
       audioRef.current.pause();
@@ -44,7 +84,44 @@ export const AlbumMusicPlayer: React.FC<AlbumMusicPlayerProps> = ({
     }
     setIsPlaying(false);
     setElapsedSec(0);
-  }, [preset, customUrl]);
+
+    if (!autoPlay || preset === 'none') {
+      return;
+    }
+
+    const attachFirstGestureResume = () => {
+      const handleFirstGesture = () => {
+        if (cancelled || userPausedRef.current) return;
+        removeListeners();
+        void startPlayback();
+      };
+
+      const removeListeners = () => {
+        window.removeEventListener('pointerdown', handleFirstGesture, true);
+        window.removeEventListener('touchstart', handleFirstGesture, true);
+        window.removeEventListener('keydown', handleFirstGesture, true);
+      };
+
+      window.addEventListener('pointerdown', handleFirstGesture, true);
+      window.addEventListener('touchstart', handleFirstGesture, true);
+      window.addEventListener('keydown', handleFirstGesture, true);
+      cleanupInteraction = removeListeners;
+    };
+
+    // Attempt immediate autoplay as soon as the album opens
+    void startPlayback().then((started) => {
+      if (cancelled || userPausedRef.current) return;
+      if (!started) {
+        // Browser blocked unmuted autoplay before first gesture — resume automatically on first interaction anywhere
+        attachFirstGestureResume();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      cleanupInteraction?.();
+    };
+  }, [preset, customUrl, autoPlay, startPlayback]);
 
   useEffect(() => {
     if (!isPlaying) return;
@@ -59,37 +136,17 @@ export const AlbumMusicPlayer: React.FC<AlbumMusicPlayerProps> = ({
   }
 
   const togglePlay = async () => {
-    if (useCustomAudio) {
-      if (!audioRef.current) return;
-      if (isPlaying) {
-        audioRef.current.pause();
-        setIsPlaying(false);
-      } else {
-        try {
-          await audioRef.current.play();
-          setIsPlaying(true);
-        } catch {
-          setIsPlaying(false);
-        }
-      }
-      return;
-    }
-
-    if (!engineRef.current) {
-      engineRef.current = new AmbientSoundEngine();
-    }
-
     if (isPlaying) {
-      engineRef.current.stop();
+      userPausedRef.current = true;
+      if (useCustomAudio) {
+        audioRef.current?.pause();
+      } else {
+        engineRef.current?.stop();
+      }
       setIsPlaying(false);
     } else {
-      const synthPreset =
-        preset === 'gentle-strings' || preset === 'editorial-ambient'
-          ? preset
-          : 'romantic-piano';
-      engineRef.current.setMuted(isMuted);
-      engineRef.current.start(synthPreset);
-      setIsPlaying(true);
+      userPausedRef.current = false;
+      await startPlayback();
     }
   };
 
@@ -121,6 +178,8 @@ export const AlbumMusicPlayer: React.FC<AlbumMusicPlayerProps> = ({
           ref={audioRef}
           src={customUrl}
           loop
+          autoPlay={autoPlay}
+          playsInline
           onEnded={() => setIsPlaying(false)}
           className="hidden"
         />
@@ -140,10 +199,12 @@ export const AlbumMusicPlayer: React.FC<AlbumMusicPlayerProps> = ({
           {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
         </button>
 
-        <div className="min-w-0">
+        <div className="min-w-0 text-left">
           <div className="flex items-center gap-2 text-xs opacity-65">
             <Music className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Trilha sonora do ensaio</span>
+            <span className="truncate">
+              {isPlaying ? 'Tocando trilha do ensaio' : 'Trilha sonora do ensaio'}
+            </span>
           </div>
           <p className="text-sm font-medium truncate mt-0.5">
             {title || 'Trilha Sonora Especial'}

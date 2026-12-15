@@ -9,6 +9,7 @@ import { IntroSplash } from './components/IntroSplash';
 import { PhotographerStudio } from './components/PhotographerStudio';
 import { StudioSections } from './components/StudioSections';
 import { DEFAULT_REVIEWS, DEFAULT_STUDIO_PROFILE } from './data/defaults';
+import { unlockWebAudio } from './lib/ambientAudio';
 import { ADMIN_EMAIL, auth } from './lib/firebase';
 import {
   fetchAlbumById,
@@ -171,6 +172,7 @@ function GaleriaApp() {
 
   const handlePinUnlocked = async () => {
     if (!currentAlbum) return;
+    unlockWebAudio();
     markSessionPinUnlock(currentAlbum);
     setLoadingAlbum(true);
     try {

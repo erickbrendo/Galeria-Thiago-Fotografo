@@ -2156,34 +2156,53 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                 </h3>
 
                 {/* Quick Theme Presets */}
-                <div className="flex flex-wrap gap-2">
-                  {THEME_PRESETS.map((preset) => (
-                    <button
-                      key={preset.name}
-                      type="button"
-                      onClick={() =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          themeBgColor: preset.bgColor,
-                          themeTextColor: preset.textColor,
-                          themeAccentColor: preset.accentColor,
-                          themeTitleFont: preset.titleFont,
-                          themeBodyFont: preset.bodyFont,
-                        }))
-                      }
-                      className="inline-flex items-center gap-2 px-3 py-1.5 text-xs border border-stone-200 hover:border-stone-900 cursor-pointer"
-                    >
-                      <span
-                        className="w-3 h-3 border border-stone-300"
-                        style={{ backgroundColor: preset.bgColor }}
-                      />
-                      <span
-                        className="w-3 h-3"
-                        style={{ backgroundColor: preset.accentColor }}
-                      />
-                      <span>{preset.name}</span>
-                    </button>
-                  ))}
+                <div className="space-y-2">
+                  <p className="text-xs text-stone-600">
+                    Temas prontos (clique para aplicar cores e fontes):
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {THEME_PRESETS.map((preset) => {
+                      const isActive =
+                        draft.themeBgColor.toLowerCase() === preset.bgColor.toLowerCase() &&
+                        draft.themeAccentColor.toLowerCase() === preset.accentColor.toLowerCase() &&
+                        draft.themeTextColor.toLowerCase() === preset.textColor.toLowerCase();
+                      return (
+                        <button
+                          key={preset.name}
+                          type="button"
+                          onClick={() =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              themeBgColor: preset.bgColor,
+                              themeTextColor: preset.textColor,
+                              themeAccentColor: preset.accentColor,
+                              themeTitleFont: preset.titleFont,
+                              themeBodyFont: preset.bodyFont,
+                            }))
+                          }
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs border transition-colors cursor-pointer ${
+                            isActive
+                              ? 'border-stone-950 bg-stone-900 text-white'
+                              : 'border-stone-200 bg-white text-stone-800 hover:border-stone-900'
+                          }`}
+                        >
+                          <span
+                            className="w-3 h-3 border border-stone-300 shrink-0"
+                            style={{ backgroundColor: preset.bgColor }}
+                          />
+                          <span
+                            className="w-3 h-3 border border-stone-300 shrink-0"
+                            style={{ backgroundColor: preset.textColor }}
+                          />
+                          <span
+                            className="w-3 h-3 shrink-0"
+                            style={{ backgroundColor: preset.accentColor }}
+                          />
+                          <span>{preset.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-3 gap-4">
