@@ -6,9 +6,11 @@ import {
   Copy,
   ExternalLink,
   Heart,
+  KeyRound,
   LogOut,
   Palette,
   Plus,
+  RefreshCw,
   Sparkles,
   Trash2,
   Video,
@@ -22,7 +24,9 @@ import {
   deleteAlbumAdmin,
   deletePhotoAdmin,
   fetchAlbumPhotos,
+  generateRandomPin,
   listAdminAlbums,
+  sanitizeAccessPin,
   saveStudioProfile,
   seedDemoAlbumsToCloud,
   updateAlbumAdmin,
@@ -79,6 +83,7 @@ function emptyAlbumDraft(ownerId: string): Omit<Album, 'id' | 'createdAt' | 'upd
     themeAccentColor: '#292524',
     themeTitleFont: 'Great Vibes',
     themeBodyFont: 'Lora',
+    accessPin: generateRandomPin(),
     ownerId,
   };
 }
@@ -166,15 +171,52 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
     return `${base}?album=${encodeURIComponent(albumId)}`;
   };
 
-  const handleCopyLink = async (albumId: string) => {
+  const buildShareMessage = (
+    albumId: string,
+    accessPin: string,
+    clientName?: string,
+    title?: string
+  ) => {
+    const link = getPrivateAlbumLink(albumId);
+    const greeting = clientName ? `Olá ${clientName}! ` : '';
+    const albumLabel = title ? ` do álbum "${title}"` : '';
+    const pinLine = accessPin ? `\nPIN de acesso: ${accessPin}` : '';
+    return `${greeting}Segue o link privado${albumLabel}:\n${link}${pinLine}`;
+  };
+
+  const handleCopyLinkAndPin = async (
+    albumId: string,
+    accessPin: string,
+    clientName?: string,
+    title?: string
+  ) => {
+    const shareText = buildShareMessage(albumId, accessPin, clientName, title);
     const link = getPrivateAlbumLink(albumId);
     try {
-      await navigator.clipboard.writeText(link);
+      await navigator.clipboard.writeText(shareText);
       setCopiedId(albumId);
-      setStatusMessage(`Link privado copiado: ${link}`);
-      window.setTimeout(() => setCopiedId(null), 2200);
+      setStatusMessage(
+        accessPin
+          ? `Link privado e PIN (${accessPin}) copiados para enviar ao cliente!`
+          : `Link privado copiado: ${link}`
+      );
+      window.setTimeout(() => setCopiedId(null), 2400);
     } catch {
-      setStatusMessage(`Link privado: ${link}`);
+      setStatusMessage(
+        accessPin ? `Link: ${link} · PIN: ${accessPin}` : `Link privado: ${link}`
+      );
+    }
+  };
+
+  const handleCopyPinOnly = async (albumId: string, accessPin: string) => {
+    if (!accessPin) return;
+    try {
+      await navigator.clipboard.writeText(accessPin);
+      setCopiedId(`pin-${albumId}`);
+      setStatusMessage(`PIN ${accessPin} copiado!`);
+      window.setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      setStatusMessage(`PIN do álbum: ${accessPin}`);
     }
   };
 
@@ -194,7 +236,10 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
   const handleEditAlbum = async (album: Album) => {
     setEditingAlbumId(album.id);
     const { id: _id, createdAt: _c, updatedAt: _u, isDemo: _d, ...rest } = album;
-    setDraft(rest);
+    setDraft({
+      ...rest,
+      accessPin: rest.accessPin || generateRandomPin(),
+    });
     setSelfiePreviewUrl(null);
     setTab('editor');
     setStatusMessage(null);
@@ -220,15 +265,18 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
     setStatusMessage(null);
 
     try {
+      const finalPin = sanitizeAccessPin(draft.accessPin);
       const prepared = {
         ...draft,
+        accessPin: finalPin,
         introHeadline: draft.introHeadline.trim() || draft.title.trim(),
         ownerId: user.uid,
       };
+      setDraft((prev) => ({ ...prev, accessPin: finalPin }));
 
       if (editingAlbumId) {
         await updateAlbumAdmin(editingAlbumId, prepared);
-        setStatusMessage('Álbum atualizado com sucesso.');
+        setStatusMessage(`Álbum atualizado com sucesso. PIN de acesso: ${finalPin}`);
       } else {
         const initialPhotos =
           editingPhotos.length > 0
@@ -248,7 +296,9 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
         setEditingAlbumId(newId);
         const savedPhotos = await fetchAlbumPhotos(newId, false);
         setEditingPhotos(savedPhotos);
-        setStatusMessage(`Álbum privado criado! Link exclusivo pronto para envio.`);
+        setStatusMessage(
+          `Álbum privado criado! Link exclusivo e PIN de 4 dígitos (${finalPin}) prontos para compartilhar.`
+        );
       }
       await loadAlbums();
     } catch {
@@ -333,6 +383,7 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
       const chosen = sourcePhotos.filter((p) => p.clientSelected);
       const photosToDeliver = chosen.length > 0 ? chosen : sourcePhotos;
 
+      const deliveryPin = generateRandomPin();
       const deliveryId = await createAlbumAdmin(
         {
           title: `${sourceAlbum.title} — Entrega Final`,
@@ -356,6 +407,7 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
           themeAccentColor: sourceAlbum.themeAccentColor,
           themeTitleFont: sourceAlbum.themeTitleFont,
           themeBodyFont: sourceAlbum.themeBodyFont,
+          accessPin: deliveryPin,
           ownerId: user.uid,
         },
         photosToDeliver.map((p, idx) => ({
@@ -371,7 +423,7 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
       );
       await loadAlbums();
       setStatusMessage(
-        `Página de Entrega criada com ${photosToDeliver.length} foto(s)! Código privado: ${deliveryId}`
+        `Página de Entrega criada com ${photosToDeliver.length} foto(s)! Link: ?album=${deliveryId} · PIN: ${deliveryPin}`
       );
     } catch {
       setErrorMessage('Erro ao gerar página de entrega.');
@@ -675,6 +727,24 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                             ?album={album.id}
                           </span>
                         </p>
+                        <div className="flex items-center justify-between gap-2 bg-stone-50 border border-stone-200 px-3 py-2">
+                          <span className="inline-flex items-center gap-1.5 text-stone-700">
+                            <KeyRound className="w-3.5 h-3.5 text-stone-500" />
+                            <strong className="text-stone-900">PIN:</strong>
+                            <span className="font-mono text-sm font-semibold tracking-[0.22em] text-stone-950">
+                              {album.accessPin || '----'}
+                            </span>
+                          </span>
+                          {album.accessPin && (
+                            <button
+                              type="button"
+                              onClick={() => handleCopyPinOnly(album.id, album.accessPin)}
+                              className="text-[11px] underline underline-offset-4 text-stone-600 hover:text-stone-950 cursor-pointer"
+                            >
+                              {copiedId === `pin-${album.id}` ? 'Copiado!' : 'Copiar PIN'}
+                            </button>
+                          )}
+                        </div>
                         <div className="flex items-center gap-2 pt-1">
                           <span
                             className="w-4 h-4 border border-stone-300 inline-block"
@@ -697,7 +767,14 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => handleCopyLink(album.id)}
+                          onClick={() =>
+                            handleCopyLinkAndPin(
+                              album.id,
+                              album.accessPin,
+                              album.clientName,
+                              album.title
+                            )
+                          }
                           className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs bg-stone-900 text-white hover:bg-stone-800 cursor-pointer"
                         >
                           {copiedId === album.id ? (
@@ -705,7 +782,7 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                           ) : (
                             <Copy className="w-3.5 h-3.5" />
                           )}
-                          <span>{copiedId === album.id ? 'Copiado!' : 'Copiar Link'}</span>
+                          <span>{copiedId === album.id ? 'Copiado!' : 'Copiar Link + PIN'}</span>
                         </button>
                         <button
                           type="button"
@@ -760,18 +837,25 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
               onSubmit={handleSaveAlbum}
               className="lg:col-span-7 bg-white border border-stone-200 p-6 sm:p-8 space-y-6"
             >
-              <div className="flex items-center justify-between border-b border-stone-100 pb-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-4">
                 <h2 className="font-serif-cormorant text-2xl text-stone-900">
                   {editingAlbumId ? 'Editar Álbum Privado' : 'Novo Álbum Privado'}
                 </h2>
                 {editingAlbumId && (
                   <button
                     type="button"
-                    onClick={() => handleCopyLink(editingAlbumId)}
+                    onClick={() =>
+                      handleCopyLinkAndPin(
+                        editingAlbumId,
+                        draft.accessPin,
+                        draft.clientName,
+                        draft.title
+                      )
+                    }
                     className="inline-flex items-center gap-1.5 text-xs text-stone-700 hover:text-stone-950 underline underline-offset-4 cursor-pointer"
                   >
                     <Copy className="w-3.5 h-3.5" />
-                    <span>Copiar link privado</span>
+                    <span>Copiar Link + PIN ({draft.accessPin})</span>
                   </button>
                 )}
               </div>
@@ -858,6 +942,52 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                     placeholder="Dezembro 2026"
                     className="w-full px-3 py-2 text-sm border border-stone-300"
                   />
+                </div>
+              </div>
+
+              {/* 4-digit Client Access PIN */}
+              <div className="bg-stone-50 border border-stone-200 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="album-access-pin"
+                    className="flex items-center gap-1.5 text-xs font-semibold text-stone-800"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-stone-600" />
+                    <span>PIN de acesso do cliente (4 dígitos)</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft((prev) => ({ ...prev, accessPin: generateRandomPin() }))
+                    }
+                    className="inline-flex items-center gap-1.5 text-xs text-stone-700 hover:text-stone-950 underline underline-offset-4 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Gerar novo PIN aleatório</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                  <input
+                    id="album-access-pin"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    pattern="\d{4}"
+                    required
+                    value={draft.accessPin}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+                      setDraft((prev) => ({ ...prev, accessPin: digits }));
+                    }}
+                    placeholder="0000"
+                    className="w-36 px-3.5 py-2 text-center font-mono text-base font-semibold tracking-[0.35em] border border-stone-300 bg-white"
+                  />
+                  <p className="text-xs text-stone-500 leading-relaxed">
+                    Gerado automaticamente junto com o link privado. Ao clicar em{' '}
+                    <strong className="text-stone-700">Copiar Link + PIN</strong>, os dois já vão
+                    prontos para enviar ao cliente.
+                  </p>
                 </div>
               </div>
 

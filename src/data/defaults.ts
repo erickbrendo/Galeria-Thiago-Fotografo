@@ -140,6 +140,7 @@ export const DEMO_PROOFING_ALBUM: Album = {
   themeAccentColor: '#8B6244',
   themeTitleFont: 'Great Vibes',
   themeBodyFont: 'Lora',
+  accessPin: '1234',
   ownerId: 'studio-thiago-carvalho',
   isDemo: true,
 };
@@ -231,6 +232,7 @@ export const DEMO_DELIVERY_ALBUM: Album = {
   themeAccentColor: '#292524',
   themeTitleFont: 'Alex Brush',
   themeBodyFont: 'Lora',
+  accessPin: '5678',
   ownerId: 'studio-thiago-carvalho',
   isDemo: true,
 };

@@ -48,6 +48,7 @@ export interface Album {
   themeAccentColor: string;
   themeTitleFont: TitleFontOption;
   themeBodyFont: BodyFontOption;
+  accessPin: string;
   ownerId: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -117,6 +118,7 @@ export interface StudioProfile {
 export const SCHEMA_LIMITS = {
   ID_PATTERN: /^[a-zA-Z0-9_-]+$/,
   HEX_COLOR_PATTERN: /^#[0-9a-fA-F]{6}$/,
+  PIN_PATTERN: /^\d{4}$/,
   ALBUM_TITLE_MAX: 120,
   CLIENT_NAME_MAX: 100,
   CATEGORY_MAX: 60,

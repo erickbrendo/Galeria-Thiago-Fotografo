@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
+import { AlbumPinGate } from './components/AlbumPinGate';
 import { AlbumView } from './components/AlbumView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FixedHeader } from './components/FixedHeader';
@@ -25,6 +26,28 @@ function readAlbumSlugFromUrl(): string | null {
   return slug ? slug.trim() : null;
 }
 
+function getPinStorageKey(albumId: string, pin: string): string {
+  return `galeria_pin_unlocked:${albumId}:${pin}`;
+}
+
+function hasSessionPinUnlock(album: Album): boolean {
+  if (!album.accessPin || album.isDemo) return true;
+  try {
+    return window.sessionStorage.getItem(getPinStorageKey(album.id, album.accessPin)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markSessionPinUnlock(album: Album): void {
+  if (!album.accessPin) return;
+  try {
+    window.sessionStorage.setItem(getPinStorageKey(album.id, album.accessPin), '1');
+  } catch {
+    // Ignore storage quota / private mode restrictions
+  }
+}
+
 function GaleriaApp() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -38,8 +61,11 @@ function GaleriaApp() {
   const [loadingAlbum, setLoadingAlbum] = useState(false);
   const [notFoundSlug, setNotFoundSlug] = useState<string | null>(null);
   const [showIntro, setShowIntro] = useState(false);
+  const [pinUnlocked, setPinUnlocked] = useState(false);
 
   const isAdmin = Boolean(user && user.emailVerified && user.email === ADMIN_EMAIL);
+  const isAdminRef = useRef(isAdmin);
+  isAdminRef.current = isAdmin;
 
   // Auth readiness gate
   useEffect(() => {
@@ -77,37 +103,98 @@ function GaleriaApp() {
     };
   }, []);
 
-  const openAlbumBySlug = useCallback(async (slug: string, updateUrl = true) => {
-    setLoadingAlbum(true);
-    setNotFoundSlug(null);
-    try {
-      const album = await fetchAlbumById(slug);
-      if (!album) {
-        setCurrentAlbum(null);
-        setCurrentPhotos([]);
+  const openAlbumBySlug = useCallback(
+    async (slug: string, updateUrl = true) => {
+      setLoadingAlbum(true);
+      setNotFoundSlug(null);
+      try {
+        const album = await fetchAlbumById(slug);
+        if (!album) {
+          setCurrentAlbum(null);
+          setCurrentPhotos([]);
+          setPinUnlocked(false);
+          setNotFoundSlug(slug);
+          setActiveView('home');
+          return;
+        }
+
+        const alreadyUnlocked = isAdminRef.current || hasSessionPinUnlock(album);
+        setCurrentAlbum(album);
+        setPinUnlocked(alreadyUnlocked);
+
+        if (alreadyUnlocked) {
+          const photos = await fetchAlbumPhotos(album.id, album.isDemo);
+          setCurrentPhotos(photos);
+          setShowIntro(true);
+        } else {
+          setCurrentPhotos([]);
+          setShowIntro(false);
+        }
+
+        setActiveView('album');
+
+        if (updateUrl) {
+          const url = new URL(window.location.href);
+          url.searchParams.set('album', album.id);
+          window.history.pushState({ album: album.id }, '', url.toString());
+        }
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      } catch {
         setNotFoundSlug(slug);
         setActiveView('home');
-        return;
+      } finally {
+        setLoadingAlbum(false);
       }
-      const photos = await fetchAlbumPhotos(album.id, album.isDemo);
-      setCurrentAlbum(album);
-      setCurrentPhotos(photos);
-      setActiveView('album');
-      setShowIntro(true);
+    },
+    []
+  );
 
-      if (updateUrl) {
-        const url = new URL(window.location.href);
-        url.searchParams.set('album', album.id);
-        window.history.pushState({ album: album.id }, '', url.toString());
+  // Auto-unlock for authenticated photographer admin once auth state resolves
+  useEffect(() => {
+    if (!isAdmin || !currentAlbum || pinUnlocked) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const photos = await fetchAlbumPhotos(currentAlbum.id, currentAlbum.isDemo);
+        if (cancelled) return;
+        setCurrentPhotos(photos);
+        setPinUnlocked(true);
+        setShowIntro(true);
+      } catch {
+        // Keep graceful fallback
       }
-      window.scrollTo({ top: 0, behavior: 'instant' });
-    } catch {
-      setNotFoundSlug(slug);
-      setActiveView('home');
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, currentAlbum, pinUnlocked]);
+
+  const handlePinUnlocked = async () => {
+    if (!currentAlbum) return;
+    markSessionPinUnlock(currentAlbum);
+    setLoadingAlbum(true);
+    try {
+      const photos = await fetchAlbumPhotos(currentAlbum.id, currentAlbum.isDemo);
+      setCurrentPhotos(photos);
+      setPinUnlocked(true);
+      setShowIntro(true);
     } finally {
       setLoadingAlbum(false);
     }
-  }, []);
+  };
+
+  const handleLeaveLockedAlbum = () => {
+    setCurrentAlbum(null);
+    setCurrentPhotos([]);
+    setPinUnlocked(false);
+    setShowIntro(false);
+    setActiveView('home');
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('album')) {
+      url.searchParams.delete('album');
+      window.history.pushState({}, '', url.toString());
+    }
+  };
 
   // Open private album immediately if URL has ?album=<slug>
   useEffect(() => {
@@ -165,7 +252,7 @@ function GaleriaApp() {
   return (
     <div className="min-h-screen flex flex-col bg-white text-stone-900">
       {/* 5-Second Full-Screen Opening Animation / Selfie Video */}
-      {showIntro && currentAlbum && activeView === 'album' && (
+      {showIntro && currentAlbum && (pinUnlocked || isAdmin) && activeView === 'album' && (
         <IntroSplash album={currentAlbum} onComplete={() => setShowIntro(false)} />
       )}
 
@@ -188,14 +275,22 @@ function GaleriaApp() {
             <p className="text-xs tracking-widest uppercase">Preparando seu álbum privado...</p>
           </div>
         ) : activeView === 'album' && currentAlbum ? (
-          <AlbumView
-            album={currentAlbum}
-            photos={currentPhotos}
-            isAdmin={isAdmin}
-            onPhotosChange={setCurrentPhotos}
-            onAlbumChange={setCurrentAlbum}
-            onReplayIntro={() => setShowIntro(true)}
-          />
+          pinUnlocked || isAdmin ? (
+            <AlbumView
+              album={currentAlbum}
+              photos={currentPhotos}
+              isAdmin={isAdmin}
+              onPhotosChange={setCurrentPhotos}
+              onAlbumChange={setCurrentAlbum}
+              onReplayIntro={() => setShowIntro(true)}
+            />
+          ) : (
+            <AlbumPinGate
+              album={currentAlbum}
+              onUnlocked={handlePinUnlocked}
+              onBackHome={handleLeaveLockedAlbum}
+            />
+          )
         ) : activeView === 'studio' ? (
           authReady ? (
             <PhotographerStudio

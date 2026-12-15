@@ -118,6 +118,13 @@
           "enum": ["Lora", "Plus Jakarta Sans", "Times New Roman", "Arial"],
           "description": "Fonte clássica para textos gerais do álbum."
         },
+        "accessPin": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$",
+          "description": "PIN aleatório de 4 dígitos gerado junto com o link privado para compartilhamento com o cliente."
+        },
         "ownerId": {
           "type": "string",
           "maxLength": 128,
@@ -155,6 +162,7 @@
         "themeAccentColor",
         "themeTitleFont",
         "themeBodyFont",
+        "accessPin",
         "ownerId",
         "createdAt",
         "updatedAt"

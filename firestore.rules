@@ -42,20 +42,24 @@ service cloud.firestore {
       return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
     }
 
+    function isValidAccessPin(val) {
+      return val is string && val.size() == 4 && val.matches('^[0-9]{4}$');
+    }
+
     // -------------------------------------------------------------------------
     // Entity Validation Blueprints (Anti-Update-Gap)
     // -------------------------------------------------------------------------
     function isValidAlbum(data) {
       return data.keys().hasAll([
         'title', 'clientName', 'type', 'status', 'sessionCategory', 'sessionDate',
-        'coverUrl', 'welcomeText', 'introType', 'introDuration', 'introHeadline',
+        'coverUrl', 'welcomeText', 'accessPin', 'introType', 'introDuration', 'introHeadline',
         'introSubheadline', 'introVideoUrl', 'musicTitle', 'musicPreset', 'musicUrl',
         'themeBgColor', 'themeTextColor', 'themeAccentColor', 'themeTitleFont',
         'themeBodyFont', 'ownerId', 'createdAt', 'updatedAt'
       ]) &&
       data.keys().hasOnly([
         'title', 'clientName', 'type', 'status', 'sessionCategory', 'sessionDate',
-        'coverUrl', 'welcomeText', 'introType', 'introDuration', 'introHeadline',
+        'coverUrl', 'welcomeText', 'accessPin', 'introType', 'introDuration', 'introHeadline',
         'introSubheadline', 'introVideoUrl', 'musicTitle', 'musicPreset', 'musicUrl',
         'themeBgColor', 'themeTextColor', 'themeAccentColor', 'themeTitleFont',
         'themeBodyFont', 'ownerId', 'createdAt', 'updatedAt'
@@ -68,6 +72,7 @@ service cloud.firestore {
       data.sessionDate is string && data.sessionDate.size() >= 1 && data.sessionDate.size() <= 40 &&
       data.coverUrl is string && data.coverUrl.size() >= 1 && data.coverUrl.size() <= 2000 &&
       data.welcomeText is string && data.welcomeText.size() >= 1 && data.welcomeText.size() <= 2000 &&
+      isValidAccessPin(data.accessPin) &&
       data.introType in ['cinematic', 'minimal', 'video'] &&
       data.introDuration is number && data.introDuration >= 3 && data.introDuration <= 15 &&
       data.introHeadline is string && data.introHeadline.size() <= 140 &&
@@ -182,7 +187,7 @@ service cloud.firestore {
             isAdmin() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'clientName', 'type', 'status', 'sessionCategory', 'sessionDate',
-              'coverUrl', 'welcomeText', 'introType', 'introDuration', 'introHeadline',
+              'coverUrl', 'welcomeText', 'accessPin', 'introType', 'introDuration', 'introHeadline',
               'introSubheadline', 'introVideoUrl', 'musicTitle', 'musicPreset', 'musicUrl',
               'themeBgColor', 'themeTextColor', 'themeAccentColor', 'themeTitleFont',
               'themeBodyFont', 'updatedAt'

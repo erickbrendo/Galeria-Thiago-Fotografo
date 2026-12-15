@@ -39,6 +39,20 @@ function sanitizeHex(val: string | undefined | null, fallback: string): string {
   return SCHEMA_LIMITS.HEX_COLOR_PATTERN.test(clean) ? clean : fallback;
 }
 
+export function generateRandomPin(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    return String(buf[0] % 10000).padStart(4, '0');
+  }
+  return String(Math.floor(Math.random() * 10000)).padStart(4, '0');
+}
+
+export function sanitizeAccessPin(val: string | undefined | null): string {
+  const digits = (val ?? '').replace(/\D/g, '').slice(0, 4);
+  return SCHEMA_LIMITS.PIN_PATTERN.test(digits) ? digits : generateRandomPin();
+}
+
 export function sanitizeSlug(raw: string): string {
   const normalized = raw
     .normalize('NFD')
@@ -358,6 +372,7 @@ export async function createAlbumAdmin(
     themeAccentColor: sanitizeHex(albumInput.themeAccentColor, '#292524'),
     themeTitleFont: albumInput.themeTitleFont,
     themeBodyFont: albumInput.themeBodyFont,
+    accessPin: sanitizeAccessPin(albumInput.accessPin),
     ownerId: albumInput.ownerId,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -427,6 +442,7 @@ export async function updateAlbumAdmin(
   if (patch.themeAccentColor !== undefined) clean.themeAccentColor = sanitizeHex(patch.themeAccentColor, '#292524');
   if (patch.themeTitleFont !== undefined) clean.themeTitleFont = patch.themeTitleFont;
   if (patch.themeBodyFont !== undefined) clean.themeBodyFont = patch.themeBodyFont;
+  if (patch.accessPin !== undefined) clean.accessPin = sanitizeAccessPin(patch.accessPin);
 
   try {
     await updateDoc(doc(db, 'albums', albumId), clean);
@@ -516,7 +532,7 @@ export async function seedDemoAlbumsToCloud(ownerUid: string): Promise<void> {
   if (!existingProof.exists()) {
     const { id: _id, isDemo: _d, ...proofFields } = DEMO_PROOFING_ALBUM;
     await createAlbumAdmin(
-      { ...proofFields, ownerId: ownerUid },
+      { ...proofFields, accessPin: generateRandomPin(), ownerId: ownerUid },
       DEMO_PROOFING_PHOTOS.map(({ id: _pid, albumId: _aid, ...rest }) => rest),
       DEMO_PROOFING_ALBUM.id
     );
@@ -526,7 +542,7 @@ export async function seedDemoAlbumsToCloud(ownerUid: string): Promise<void> {
   if (!existingDelivery.exists()) {
     const { id: _id, isDemo: _d, ...deliveryFields } = DEMO_DELIVERY_ALBUM;
     await createAlbumAdmin(
-      { ...deliveryFields, ownerId: ownerUid },
+      { ...deliveryFields, accessPin: generateRandomPin(), ownerId: ownerUid },
       DEMO_DELIVERY_PHOTOS.map(({ id: _pid, albumId: _aid, ...rest }) => rest),
       DEMO_DELIVERY_ALBUM.id
     );
