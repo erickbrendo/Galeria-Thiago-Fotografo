@@ -3,16 +3,20 @@ import { signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   Camera,
   Check,
+  Cloud,
   Copy,
   ExternalLink,
   Heart,
+  ImagePlus,
   KeyRound,
+  Loader2,
   LogOut,
   Palette,
   Plus,
   RefreshCw,
   Sparkles,
   Trash2,
+  Upload,
   Video,
 } from 'lucide-react';
 import { CURATED_PHOTO_LIBRARY, GALLERY_ASSETS } from '../data/defaults';
@@ -20,6 +24,7 @@ import { MUSIC_PRESET_LABELS } from '../lib/ambientAudio';
 import { ADMIN_EMAIL, auth, googleProvider } from '../lib/firebase';
 import {
   addPhotoAdmin,
+  addPhotosBatchAdmin,
   createAlbumAdmin,
   deleteAlbumAdmin,
   deletePhotoAdmin,
@@ -32,6 +37,12 @@ import {
   updateAlbumAdmin,
   updatePhotoAdmin,
 } from '../lib/galleryService';
+import {
+  ProcessedImageResult,
+  processImageBlob,
+  processMultipleImageFiles,
+} from '../lib/imageUpload';
+import { GoogleDriveModal } from './GoogleDriveModal';
 import {
   Album,
   AlbumPhoto,
@@ -58,6 +69,17 @@ interface PhotographerStudioProps {
 }
 
 type StudioTab = 'albums' | 'editor' | 'profile';
+
+type AlbumFieldErrorKey =
+  | 'title'
+  | 'clientName'
+  | 'sessionCategory'
+  | 'sessionDate'
+  | 'accessPin'
+  | 'coverUrl'
+  | 'welcomeText'
+  | 'introDuration'
+  | 'musicUrl';
 
 function emptyAlbumDraft(ownerId: string): Omit<Album, 'id' | 'createdAt' | 'updatedAt' | 'isDemo'> {
   return {
@@ -110,6 +132,34 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
   const [newPhotoAspect, setNewPhotoAspect] = useState<PhotoAspect>('landscape');
   const [savingAlbum, setSavingAlbum] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<AlbumFieldErrorKey, string>>>({});
+  const [uploadingPhotos, setUploadingPhotos] = useState<{
+    label: string;
+    current: number;
+    total: number;
+  } | null>(null);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [dragOverPhotos, setDragOverPhotos] = useState(false);
+  const [driveModalMode, setDriveModalMode] = useState<'photos' | 'cover' | null>(null);
+  const photoFileInputRef = useRef<HTMLInputElement | null>(null);
+  const coverFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const clearFieldError = (field: AlbumFieldErrorKey) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const getInputValidationClass = (field: AlbumFieldErrorKey) =>
+    fieldErrors[field]
+      ? 'border-red-500 ring-1 ring-red-500 bg-red-50/40 focus:border-red-600 focus:outline-none'
+      : 'border-stone-300 bg-white focus:border-stone-900 focus:outline-none';
+
+  const getLabelValidationClass = (field: AlbumFieldErrorKey) =>
+    fieldErrors[field] ? 'text-red-700 font-semibold' : 'text-stone-700 font-medium';
 
   // Selfie video recorder preview (for photographer 5s intro)
   const [recordingSelfie, setRecordingSelfie] = useState(false);
@@ -227,6 +277,7 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
     fresh.status = type === 'delivery' ? 'delivered' : 'open';
     setDraft(fresh);
     setEditingPhotos([]);
+    setFieldErrors({});
     setSelfiePreviewUrl(null);
     setTab('editor');
     setStatusMessage(null);
@@ -240,6 +291,7 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
       ...rest,
       accessPin: rest.accessPin || generateRandomPin(),
     });
+    setFieldErrors({});
     setSelfiePreviewUrl(null);
     setTab('editor');
     setStatusMessage(null);
@@ -252,11 +304,73 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
     }
   };
 
+  const validateAlbumDraft = (): Partial<Record<AlbumFieldErrorKey, string>> => {
+    const errors: Partial<Record<AlbumFieldErrorKey, string>> = {};
+    if (!draft.title.trim()) {
+      errors.title = 'Informe o título do álbum.';
+    }
+    if (!draft.clientName.trim()) {
+      errors.clientName = 'Informe o nome do cliente.';
+    }
+    if (!draft.sessionCategory.trim()) {
+      errors.sessionCategory = 'Informe o segmento do ensaio (ex.: Casal, Gestante).';
+    }
+    if (!draft.sessionDate.trim()) {
+      errors.sessionDate = 'Informe a data do ensaio.';
+    }
+    if (!/^\d{4}$/.test(draft.accessPin.trim())) {
+      errors.accessPin = 'O PIN deve conter exatamente 4 dígitos numéricos.';
+    }
+    if (!draft.coverUrl.trim()) {
+      errors.coverUrl = 'Envie, escolha ou cole o link de uma foto de capa.';
+    }
+    if (!draft.welcomeText.trim()) {
+      errors.welcomeText = 'Escreva a mensagem de boas-vindas para o cliente.';
+    }
+    const duration = Number(draft.introDuration);
+    if (!Number.isFinite(duration) || duration < 3 || duration > 15) {
+      errors.introDuration = 'A duração deve ficar entre 3 e 15 segundos.';
+    }
+    if (draft.musicPreset === 'custom-url' && !draft.musicUrl.trim()) {
+      errors.musicUrl = 'Informe o link da música MP3 personalizada.';
+    }
+    return errors;
+  };
+
+  const formatSaveErrorMessage = (err: unknown): string => {
+    const raw = err instanceof Error ? err.message : String(err);
+    if (raw.includes('permission-denied') || raw.includes('Missing or insufficient permissions')) {
+      return 'Permissão recusada pelo Firebase ao salvar. Confirme se está logado com a conta de administrador e se todos os campos (incluindo fotos e capa) estão preenchidos corretamente.';
+    }
+    if (raw.includes('exceeds the maximum allowed size')) {
+      return 'Uma das imagens ficou acima do limite de tamanho. Tente selecionar novamente a imagem para otimização automática.';
+    }
+    if (raw.includes('offline') || raw.includes('network')) {
+      return 'Sem conexão com o Firebase no momento. Verifique sua internet e tente novamente.';
+    }
+    return 'Erro ao salvar álbum. Verifique os campos destacados em vermelho e tente novamente.';
+  };
+
   const handleSaveAlbum = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
-    if (!draft.title.trim() || !draft.clientName.trim()) {
-      setErrorMessage('Informe o título do álbum e o nome do cliente.');
+
+    const validationErrors = validateAlbumDraft();
+    setFieldErrors(validationErrors);
+    const errorKeys = Object.keys(validationErrors) as AlbumFieldErrorKey[];
+    if (errorKeys.length > 0) {
+      setErrorMessage(
+        `Preencha corretamente ${errorKeys.length === 1 ? 'o campo destacado' : `os ${errorKeys.length} campos destacados`} em vermelho abaixo.`
+      );
+      const firstEl = document.getElementById(`field-${errorKeys[0]}`);
+      firstEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (
+        firstEl instanceof HTMLInputElement ||
+        firstEl instanceof HTMLTextAreaElement ||
+        firstEl instanceof HTMLSelectElement
+      ) {
+        firstEl.focus();
+      }
       return;
     }
 
@@ -301,11 +415,146 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
         );
       }
       await loadAlbums();
-    } catch {
-      setErrorMessage('Erro ao salvar álbum. Verifique os campos preenchidos.');
+    } catch (err) {
+      setErrorMessage(formatSaveErrorMessage(err));
     } finally {
       setSavingAlbum(false);
     }
+  };
+
+  const appendUploadedPhotos = async (items: ProcessedImageResult[], sourceLabel: string) => {
+    if (items.length === 0) return;
+    setErrorMessage(null);
+    const startOrder = editingPhotos.length + 1;
+
+    const preparedPhotos = items.map((item, idx) => ({
+      title: item.title || `TC_${String(startOrder + idx).padStart(3, '0')}`,
+      url: item.url,
+      order: startOrder + idx,
+      aspect: item.aspect,
+      photographerPick: false,
+      clientSelected: false,
+      clientFavorite: false,
+      clientComment: '',
+    }));
+
+    if (editingAlbumId) {
+      setUploadingPhotos({
+        label: 'Salvando fotos no álbum...',
+        current: 0,
+        total: preparedPhotos.length,
+      });
+      try {
+        const saved = await addPhotosBatchAdmin(
+          editingAlbumId,
+          preparedPhotos,
+          (savedCount, total) => {
+            setUploadingPhotos({
+              label: 'Salvando fotos no álbum...',
+              current: savedCount,
+              total,
+            });
+          }
+        );
+        setEditingPhotos((prev) => [...prev, ...saved]);
+        setStatusMessage(
+          `${saved.length} fotografia(s) adicionada(s) ao álbum via ${sourceLabel}!`
+        );
+      } catch (err) {
+        setErrorMessage(formatSaveErrorMessage(err));
+      } finally {
+        setUploadingPhotos(null);
+      }
+    } else {
+      const localBatch: AlbumPhoto[] = preparedPhotos.map((p, idx) => ({
+        id: `temp-${Date.now()}-${idx}`,
+        albumId: 'new',
+        ...p,
+      }));
+      setEditingPhotos((prev) => [...prev, ...localBatch]);
+      setStatusMessage(
+        `${localBatch.length} fotografia(s) carregada(s) via ${sourceLabel}! Clique em "Criar álbum privado e gerar link" para salvar tudo.`
+      );
+    }
+  };
+
+  const handleLocalPhotosSelected = async (files: FileList | File[] | null) => {
+    if (!files || files.length === 0) return;
+    setErrorMessage(null);
+    const totalFiles = files.length;
+    setUploadingPhotos({
+      label: 'Otimizando imagens...',
+      current: 0,
+      total: totalFiles,
+    });
+
+    try {
+      const { processed, failed } = await processMultipleImageFiles(
+        files,
+        (current, total) => {
+          setUploadingPhotos({
+            label: 'Otimizando imagens...',
+            current,
+            total,
+          });
+        }
+      );
+
+      setUploadingPhotos(null);
+
+      if (processed.length === 0) {
+        setErrorMessage(
+          'Nenhuma imagem válida encontrada. Selecione arquivos JPG, PNG ou WebP.'
+        );
+        return;
+      }
+
+      await appendUploadedPhotos(processed, 'upload direto');
+
+      if (failed.length > 0) {
+        setErrorMessage(
+          `${processed.length} imagem(ns) adicionada(s), mas ${failed.length} arquivo(s) não puderam ser lidos.`
+        );
+      }
+    } catch {
+      setUploadingPhotos(null);
+      setErrorMessage('Não foi possível processar as imagens selecionadas.');
+    } finally {
+      if (photoFileInputRef.current) {
+        photoFileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleLocalCoverSelected = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    setUploadingCover(true);
+    setErrorMessage(null);
+    try {
+      const processed = await processImageBlob(file, file.name, { maxDimension: 1800 });
+      setDraft((prev) => ({ ...prev, coverUrl: processed.url }));
+      clearFieldError('coverUrl');
+      setStatusMessage('Foto de capa carregada com sucesso!');
+    } catch {
+      setErrorMessage('Não foi possível carregar a foto de capa selecionada.');
+    } finally {
+      setUploadingCover(false);
+      if (coverFileInputRef.current) {
+        coverFileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleDriveImport = async (items: ProcessedImageResult[]) => {
+    if (items.length === 0) return;
+    if (driveModalMode === 'cover') {
+      setDraft((prev) => ({ ...prev, coverUrl: items[0].url }));
+      clearFieldError('coverUrl');
+      setStatusMessage('Foto de capa importada do Google Drive!');
+      return;
+    }
+    await appendUploadedPhotos(items, 'Google Drive');
   };
 
   const handleAddPhoto = async () => {
@@ -835,6 +1084,7 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             <form
               onSubmit={handleSaveAlbum}
+              noValidate
               className="lg:col-span-7 bg-white border border-stone-200 p-6 sm:p-8 space-y-6"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-4">
@@ -902,64 +1152,127 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
               {/* Title, Client, Category, Date */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-stone-700">Título do álbum *</label>
+                  <label
+                    htmlFor="field-title"
+                    className={`block text-xs ${getLabelValidationClass('title')}`}
+                  >
+                    Título do álbum *
+                  </label>
                   <input
+                    id="field-title"
                     type="text"
                     required
+                    aria-invalid={Boolean(fieldErrors.title)}
                     value={draft.title}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value }))}
+                    onChange={(e) => {
+                      setDraft((prev) => ({ ...prev, title: e.target.value }));
+                      clearFieldError('title');
+                    }}
                     placeholder="Ex.: Beatriz & Mateus"
-                    className="w-full px-3 py-2 text-sm border border-stone-300"
+                    className={`w-full px-3 py-2 text-sm border transition-colors ${getInputValidationClass('title')}`}
                   />
+                  {fieldErrors.title && (
+                    <p className="text-xs text-red-600 font-medium">{fieldErrors.title}</p>
+                  )}
                 </div>
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-stone-700">Nome do cliente *</label>
+                  <label
+                    htmlFor="field-clientName"
+                    className={`block text-xs ${getLabelValidationClass('clientName')}`}
+                  >
+                    Nome do cliente *
+                  </label>
                   <input
+                    id="field-clientName"
                     type="text"
                     required
+                    aria-invalid={Boolean(fieldErrors.clientName)}
                     value={draft.clientName}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, clientName: e.target.value }))}
+                    onChange={(e) => {
+                      setDraft((prev) => ({ ...prev, clientName: e.target.value }));
+                      clearFieldError('clientName');
+                    }}
                     placeholder="Ex.: Beatriz e Mateus"
-                    className="w-full px-3 py-2 text-sm border border-stone-300"
+                    className={`w-full px-3 py-2 text-sm border transition-colors ${getInputValidationClass('clientName')}`}
                   />
+                  {fieldErrors.clientName && (
+                    <p className="text-xs text-red-600 font-medium">{fieldErrors.clientName}</p>
+                  )}
                 </div>
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-stone-700">Segmento</label>
+                  <label
+                    htmlFor="field-sessionCategory"
+                    className={`block text-xs ${getLabelValidationClass('sessionCategory')}`}
+                  >
+                    Segmento *
+                  </label>
                   <input
+                    id="field-sessionCategory"
                     type="text"
+                    required
+                    aria-invalid={Boolean(fieldErrors.sessionCategory)}
                     value={draft.sessionCategory}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, sessionCategory: e.target.value }))}
+                    onChange={(e) => {
+                      setDraft((prev) => ({ ...prev, sessionCategory: e.target.value }));
+                      clearFieldError('sessionCategory');
+                    }}
                     placeholder="Casal, Gestante, Moda..."
-                    className="w-full px-3 py-2 text-sm border border-stone-300"
+                    className={`w-full px-3 py-2 text-sm border transition-colors ${getInputValidationClass('sessionCategory')}`}
                   />
+                  {fieldErrors.sessionCategory && (
+                    <p className="text-xs text-red-600 font-medium">{fieldErrors.sessionCategory}</p>
+                  )}
                 </div>
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-stone-700">Data do ensaio</label>
+                  <label
+                    htmlFor="field-sessionDate"
+                    className={`block text-xs ${getLabelValidationClass('sessionDate')}`}
+                  >
+                    Data do ensaio *
+                  </label>
                   <input
+                    id="field-sessionDate"
                     type="text"
+                    required
+                    aria-invalid={Boolean(fieldErrors.sessionDate)}
                     value={draft.sessionDate}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, sessionDate: e.target.value }))}
+                    onChange={(e) => {
+                      setDraft((prev) => ({ ...prev, sessionDate: e.target.value }));
+                      clearFieldError('sessionDate');
+                    }}
                     placeholder="Dezembro 2026"
-                    className="w-full px-3 py-2 text-sm border border-stone-300"
+                    className={`w-full px-3 py-2 text-sm border transition-colors ${getInputValidationClass('sessionDate')}`}
                   />
+                  {fieldErrors.sessionDate && (
+                    <p className="text-xs text-red-600 font-medium">{fieldErrors.sessionDate}</p>
+                  )}
                 </div>
               </div>
 
               {/* 4-digit Client Access PIN */}
-              <div className="bg-stone-50 border border-stone-200 p-4 space-y-2.5">
+              <div
+                className={`p-4 space-y-2.5 border transition-colors ${
+                  fieldErrors.accessPin
+                    ? 'bg-red-50/50 border-red-400'
+                    : 'bg-stone-50 border-stone-200'
+                }`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
-                    htmlFor="album-access-pin"
-                    className="flex items-center gap-1.5 text-xs font-semibold text-stone-800"
+                    htmlFor="field-accessPin"
+                    className={`flex items-center gap-1.5 text-xs ${
+                      fieldErrors.accessPin ? 'text-red-700 font-semibold' : 'text-stone-800 font-semibold'
+                    }`}
                   >
-                    <KeyRound className="w-3.5 h-3.5 text-stone-600" />
-                    <span>PIN de acesso do cliente (4 dígitos)</span>
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>PIN de acesso do cliente (4 dígitos) *</span>
                   </label>
                   <button
                     type="button"
-                    onClick={() =>
-                      setDraft((prev) => ({ ...prev, accessPin: generateRandomPin() }))
-                    }
+                    onClick={() => {
+                      setDraft((prev) => ({ ...prev, accessPin: generateRandomPin() }));
+                      clearFieldError('accessPin');
+                    }}
                     className="inline-flex items-center gap-1.5 text-xs text-stone-700 hover:text-stone-950 underline underline-offset-4 cursor-pointer"
                   >
                     <RefreshCw className="w-3 h-3" />
@@ -969,19 +1282,21 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
 
                 <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                   <input
-                    id="album-access-pin"
+                    id="field-accessPin"
                     type="text"
                     inputMode="numeric"
                     maxLength={4}
                     pattern="\d{4}"
                     required
+                    aria-invalid={Boolean(fieldErrors.accessPin)}
                     value={draft.accessPin}
                     onChange={(e) => {
                       const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
                       setDraft((prev) => ({ ...prev, accessPin: digits }));
+                      clearFieldError('accessPin');
                     }}
                     placeholder="0000"
-                    className="w-36 px-3.5 py-2 text-center font-mono text-base font-semibold tracking-[0.35em] border border-stone-300 bg-white"
+                    className={`w-36 px-3.5 py-2 text-center font-mono text-base font-semibold tracking-[0.35em] border transition-colors ${getInputValidationClass('accessPin')}`}
                   />
                   <p className="text-xs text-stone-500 leading-relaxed">
                     Gerado automaticamente junto com o link privado. Ao clicar em{' '}
@@ -989,25 +1304,97 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                     prontos para enviar ao cliente.
                   </p>
                 </div>
+                {fieldErrors.accessPin && (
+                  <p className="text-xs text-red-600 font-medium">{fieldErrors.accessPin}</p>
+                )}
               </div>
 
-              {/* Cover URL + quick picker */}
-              <div className="space-y-2">
-                <label className="block text-xs font-medium text-stone-700">
-                  Foto de capa horizontal (URL ou galeria do estúdio)
-                </label>
+              {/* Cover URL + Direct Upload + Google Drive + Quick Picker */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="field-coverUrl"
+                    className={`block text-xs ${getLabelValidationClass('coverUrl')}`}
+                  >
+                    Foto de capa horizontal *
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={coverFileInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleLocalCoverSelected(e.target.files)}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingCover}
+                      onClick={() => coverFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs bg-stone-900 text-white hover:bg-stone-800 disabled:opacity-50 cursor-pointer"
+                    >
+                      {uploadingCover ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" />
+                      )}
+                      <span>{uploadingCover ? 'Enviando...' : 'Upload PC / Celular'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDriveModalMode('cover')}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border border-stone-900 text-stone-900 hover:bg-stone-900 hover:text-white transition-colors cursor-pointer"
+                    >
+                      <Cloud className="w-3.5 h-3.5" />
+                      <span>Google Drive</span>
+                    </button>
+                  </div>
+                </div>
+
+                {draft.coverUrl && (
+                  <div className="flex items-center gap-3 p-2 border border-stone-200 bg-stone-50">
+                    <img
+                      src={draft.coverUrl}
+                      alt="Prévia da capa"
+                      referrerPolicy="no-referrer"
+                      className="w-24 h-14 object-cover bg-stone-200 shrink-0"
+                    />
+                    <p className="text-[11px] text-stone-600 truncate flex-1">
+                      {draft.coverUrl.startsWith('data:image/')
+                        ? 'Imagem enviada do dispositivo / Google Drive pronta para salvar.'
+                        : draft.coverUrl}
+                    </p>
+                  </div>
+                )}
+
                 <input
+                  id="field-coverUrl"
                   type="text"
-                  value={draft.coverUrl}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, coverUrl: e.target.value }))}
-                  className="w-full px-3 py-2 text-sm border border-stone-300"
+                  aria-invalid={Boolean(fieldErrors.coverUrl)}
+                  value={draft.coverUrl.startsWith('data:image/') ? '' : draft.coverUrl}
+                  onChange={(e) => {
+                    setDraft((prev) => ({ ...prev, coverUrl: e.target.value }));
+                    clearFieldError('coverUrl');
+                  }}
+                  placeholder={
+                    draft.coverUrl.startsWith('data:image/')
+                      ? 'Capa carregada por upload (cole uma URL aqui apenas se quiser substituir)'
+                      : 'Ou cole uma URL de imagem / link do Google Drive...'
+                  }
+                  className={`w-full px-3 py-2 text-sm border transition-colors ${getInputValidationClass('coverUrl')}`}
                 />
+                {fieldErrors.coverUrl && (
+                  <p className="text-xs text-red-600 font-medium">{fieldErrors.coverUrl}</p>
+                )}
+
                 <div className="flex flex-wrap gap-2">
                   {CURATED_PHOTO_LIBRARY.map((item) => (
                     <button
                       key={item.url}
                       type="button"
-                      onClick={() => setDraft((prev) => ({ ...prev, coverUrl: item.url }))}
+                      onClick={() => {
+                        setDraft((prev) => ({ ...prev, coverUrl: item.url }));
+                        clearFieldError('coverUrl');
+                      }}
                       className="text-[11px] px-2.5 py-1 border border-stone-200 hover:border-stone-900 cursor-pointer"
                     >
                       {item.label}
@@ -1018,15 +1405,26 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
 
               {/* Welcome text */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-stone-700">
-                  Texto de boas-vindas personalizado
+                <label
+                  htmlFor="field-welcomeText"
+                  className={`block text-xs ${getLabelValidationClass('welcomeText')}`}
+                >
+                  Texto de boas-vindas personalizado *
                 </label>
                 <textarea
+                  id="field-welcomeText"
                   rows={4}
+                  aria-invalid={Boolean(fieldErrors.welcomeText)}
                   value={draft.welcomeText}
-                  onChange={(e) => setDraft((prev) => ({ ...prev, welcomeText: e.target.value }))}
-                  className="w-full px-3 py-2 text-sm border border-stone-300 resize-y"
+                  onChange={(e) => {
+                    setDraft((prev) => ({ ...prev, welcomeText: e.target.value }));
+                    clearFieldError('welcomeText');
+                  }}
+                  className={`w-full px-3 py-2 text-sm border resize-y transition-colors ${getInputValidationClass('welcomeText')}`}
                 />
+                {fieldErrors.welcomeText && (
+                  <p className="text-xs text-red-600 font-medium">{fieldErrors.welcomeText}</p>
+                )}
               </div>
 
               {/* 5-Second Fullscreen Intro / Selfie Video */}
@@ -1053,17 +1451,30 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="block text-xs text-stone-600">Duração (segundos)</label>
+                    <label
+                      htmlFor="field-introDuration"
+                      className={`block text-xs ${
+                        fieldErrors.introDuration ? 'text-red-700 font-semibold' : 'text-stone-600'
+                      }`}
+                    >
+                      Duração (segundos)
+                    </label>
                     <input
+                      id="field-introDuration"
                       type="number"
                       min={3}
                       max={15}
+                      aria-invalid={Boolean(fieldErrors.introDuration)}
                       value={draft.introDuration}
-                      onChange={(e) =>
-                        setDraft((prev) => ({ ...prev, introDuration: Number(e.target.value) || 5 }))
-                      }
-                      className="w-full px-3 py-2 text-sm border border-stone-300"
+                      onChange={(e) => {
+                        setDraft((prev) => ({ ...prev, introDuration: Number(e.target.value) }));
+                        clearFieldError('introDuration');
+                      }}
+                      className={`w-full px-3 py-2 text-sm border transition-colors ${getInputValidationClass('introDuration')}`}
                     />
+                    {fieldErrors.introDuration && (
+                      <p className="text-xs text-red-600 font-medium">{fieldErrors.introDuration}</p>
+                    )}
                   </div>
                 </div>
 
@@ -1162,13 +1573,23 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                   />
                 </div>
                 {draft.musicPreset === 'custom-url' && (
-                  <input
-                    type="text"
-                    value={draft.musicUrl}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, musicUrl: e.target.value }))}
-                    placeholder="https://.../musica-do-ensaio.mp3"
-                    className="w-full px-3 py-2 text-sm border border-stone-300"
-                  />
+                  <div className="space-y-1">
+                    <input
+                      id="field-musicUrl"
+                      type="text"
+                      aria-invalid={Boolean(fieldErrors.musicUrl)}
+                      value={draft.musicUrl}
+                      onChange={(e) => {
+                        setDraft((prev) => ({ ...prev, musicUrl: e.target.value }));
+                        clearFieldError('musicUrl');
+                      }}
+                      placeholder="https://.../musica-do-ensaio.mp3"
+                      className={`w-full px-3 py-2 text-sm border transition-colors ${getInputValidationClass('musicUrl')}`}
+                    />
+                    {fieldErrors.musicUrl && (
+                      <p className="text-xs text-red-600 font-medium">{fieldErrors.musicUrl}</p>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -1344,44 +1765,143 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                 </p>
               </div>
 
-              {/* Add Photo Controls */}
-              <div className="space-y-2.5 border border-stone-200 p-4 bg-stone-50">
+              {/* Add Photo Controls: Multi-file Upload (PC/Phone) + Google Drive + Manual URL */}
+              <div className="space-y-3">
                 <input
-                  type="text"
-                  value={newPhotoTitle}
-                  onChange={(e) => setNewPhotoTitle(e.target.value)}
-                  placeholder="Nome da foto (ex.: TC_0412)"
-                  className="w-full px-3 py-2 text-xs border border-stone-300 bg-white"
+                  ref={photoFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => handleLocalPhotosSelected(e.target.files)}
                 />
-                <input
-                  type="text"
-                  value={newPhotoUrl}
-                  onChange={(e) => setNewPhotoUrl(e.target.value)}
-                  placeholder="URL da imagem ou selecione abaixo"
-                  className="w-full px-3 py-2 text-xs border border-stone-300 bg-white"
-                />
-                <div className="flex flex-wrap gap-1.5">
-                  {CURATED_PHOTO_LIBRARY.map((p) => (
-                    <button
-                      key={p.url}
-                      type="button"
-                      onClick={() => {
-                        setNewPhotoUrl(p.url);
-                        setNewPhotoAspect(p.aspect);
-                      }}
-                      className="text-[11px] px-2 py-1 border border-stone-300 bg-white hover:border-stone-900 cursor-pointer"
-                    >
-                      {p.label.split(' ')[0]}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  onClick={handleAddPhoto}
-                  className="w-full py-2 text-xs font-medium bg-stone-900 text-white hover:bg-stone-800 cursor-pointer"
+
+                {/* Drag & Drop + Primary Upload Buttons */}
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOverPhotos(true);
+                  }}
+                  onDragLeave={() => setDragOverPhotos(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOverPhotos(false);
+                    if (e.dataTransfer.files?.length) {
+                      handleLocalPhotosSelected(e.dataTransfer.files);
+                    }
+                  }}
+                  className={`border-2 border-dashed p-5 text-center space-y-3 transition-colors ${
+                    dragOverPhotos
+                      ? 'border-stone-900 bg-stone-100'
+                      : 'border-stone-300 bg-stone-50'
+                  }`}
                 >
-                  + Adicionar fotografia ao álbum
-                </button>
+                  <div className="flex flex-col items-center gap-1.5">
+                    <ImagePlus className="w-6 h-6 text-stone-600" />
+                    <p className="text-xs font-medium text-stone-800">
+                      Envie várias imagens de uma só vez
+                    </p>
+                    <p className="text-[11px] text-stone-500">
+                      Arraste e solte aqui, escolha direto do computador/celular ou importe do Google
+                      Drive.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={Boolean(uploadingPhotos)}
+                      onClick={() => photoFileInputRef.current?.click()}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium bg-stone-900 text-white hover:bg-stone-800 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Upload className="w-4 h-4 shrink-0" />
+                      <span>Computador / Celular</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={Boolean(uploadingPhotos)}
+                      onClick={() => setDriveModalMode('photos')}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium border border-stone-900 bg-white text-stone-900 hover:bg-stone-900 hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      <Cloud className="w-4 h-4 shrink-0" />
+                      <span>Google Drive</span>
+                    </button>
+                  </div>
+
+                  {uploadingPhotos && (
+                    <div className="space-y-1.5 pt-2">
+                      <div className="flex items-center justify-center gap-2 text-xs text-stone-700 font-medium">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>
+                          {uploadingPhotos.label} ({uploadingPhotos.current}/{uploadingPhotos.total})
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 bg-stone-200 overflow-hidden">
+                        <div
+                          className="h-full bg-stone-900 transition-all duration-200"
+                          style={{
+                            width: `${Math.round(
+                              (uploadingPhotos.current / Math.max(1, uploadingPhotos.total)) * 100
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Secondary manual URL / curated library */}
+                <details className="border border-stone-200 bg-stone-50">
+                  <summary className="px-4 py-2.5 text-xs font-medium text-stone-700 cursor-pointer select-none">
+                    Ou adicionar por link (URL) / biblioteca de exemplo
+                  </summary>
+                  <div className="px-4 pb-4 pt-2 space-y-2.5 border-t border-stone-200">
+                    <input
+                      type="text"
+                      value={newPhotoTitle}
+                      onChange={(e) => setNewPhotoTitle(e.target.value)}
+                      placeholder="Nome da foto (ex.: TC_0412)"
+                      className="w-full px-3 py-2 text-xs border border-stone-300 bg-white"
+                    />
+                    <input
+                      type="text"
+                      value={newPhotoUrl}
+                      onChange={(e) => setNewPhotoUrl(e.target.value)}
+                      placeholder="URL da imagem ou link compartilhado do Google Drive"
+                      className="w-full px-3 py-2 text-xs border border-stone-300 bg-white"
+                    />
+                    <div className="flex flex-wrap gap-1.5">
+                      {CURATED_PHOTO_LIBRARY.map((p) => (
+                        <button
+                          key={p.url}
+                          type="button"
+                          onClick={() => {
+                            setNewPhotoUrl(p.url);
+                            setNewPhotoAspect(p.aspect);
+                          }}
+                          className="text-[11px] px-2 py-1 border border-stone-300 bg-white hover:border-stone-900 cursor-pointer"
+                        >
+                          {p.label.split(' ')[0]}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddPhoto}
+                      className="w-full py-2 text-xs font-medium bg-stone-800 text-white hover:bg-stone-900 cursor-pointer"
+                    >
+                      + Adicionar por link
+                    </button>
+                  </div>
+                </details>
+              </div>
+
+              <div className="flex items-center justify-between text-xs text-stone-600 border-b border-stone-100 pb-2">
+                <span>
+                  <strong className="text-stone-900">{editingPhotos.length}</strong> fotografia(s) no
+                  álbum
+                </span>
               </div>
 
               {/* Photos List */}
@@ -1572,6 +2092,13 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
           </form>
         )}
       </div>
+
+      <GoogleDriveModal
+        isOpen={driveModalMode !== null}
+        mode={driveModalMode ?? 'photos'}
+        onClose={() => setDriveModalMode(null)}
+        onImport={handleDriveImport}
+      />
     </div>
   );
 };

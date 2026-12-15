@@ -29,9 +29,19 @@ import {
   StudioProfile,
 } from '../types';
 import { db, handleFirestoreError, OperationType } from './firebase';
+import { convertDriveLinkToDirectImageUrl } from './imageUpload';
 
 function trimTo(val: string | undefined | null, max: number): string {
   return (val ?? '').trim().slice(0, max);
+}
+
+function sanitizeImageUrl(val: string | undefined | null): string {
+  const clean = (val ?? '').trim();
+  if (!clean) return '';
+  if (clean.startsWith('data:image/')) {
+    return clean.slice(0, SCHEMA_LIMITS.IMAGE_DATA_URL_MAX);
+  }
+  return convertDriveLinkToDirectImageUrl(clean).slice(0, SCHEMA_LIMITS.URL_MAX);
 }
 
 function sanitizeHex(val: string | undefined | null, fallback: string): string {
@@ -357,7 +367,7 @@ export async function createAlbumAdmin(
     status: albumInput.type === 'delivery' ? 'delivered' : 'open',
     sessionCategory: trimTo(albumInput.sessionCategory, SCHEMA_LIMITS.CATEGORY_MAX) || 'Ensaio',
     sessionDate: trimTo(albumInput.sessionDate, SCHEMA_LIMITS.DATE_MAX) || '2026',
-    coverUrl: trimTo(albumInput.coverUrl, SCHEMA_LIMITS.URL_MAX),
+    coverUrl: sanitizeImageUrl(albumInput.coverUrl),
     welcomeText: trimTo(albumInput.welcomeText, SCHEMA_LIMITS.WELCOME_MAX) || 'Bem-vindo à sua galeria privada.',
     introType: albumInput.introType,
     introDuration: Math.min(15, Math.max(3, Number(albumInput.introDuration) || 5)),
@@ -385,14 +395,34 @@ export async function createAlbumAdmin(
   }
 
   if (initialPhotos.length > 0) {
+    await addPhotosBatchAdmin(albumId, initialPhotos);
+  }
+
+  return albumId;
+}
+
+export async function addPhotosBatchAdmin(
+  albumId: string,
+  photos: Omit<AlbumPhoto, 'id' | 'albumId' | 'createdAt' | 'updatedAt'>[],
+  onProgress?: (saved: number, total: number) => void
+): Promise<AlbumPhoto[]> {
+  const CHUNK_SIZE = 6;
+  const savedItems: AlbumPhoto[] = [];
+
+  for (let start = 0; start < photos.length; start += CHUNK_SIZE) {
+    const slice = photos.slice(start, start + CHUNK_SIZE);
     const batch = writeBatch(db);
-    initialPhotos.forEach((p, idx) => {
+    const chunkItems: AlbumPhoto[] = [];
+
+    slice.forEach((p, idx) => {
       const photoId = createSafeId('photo');
-      batch.set(doc(db, 'albums', albumId, 'photos', photoId), {
+      const url = sanitizeImageUrl(p.url);
+      if (!url) return;
+      const docData = {
         albumId,
-        title: trimTo(p.title, SCHEMA_LIMITS.PHOTO_TITLE_MAX) || `Foto ${idx + 1}`,
-        url: trimTo(p.url, SCHEMA_LIMITS.URL_MAX),
-        order: idx + 1,
+        title: trimTo(p.title, SCHEMA_LIMITS.PHOTO_TITLE_MAX) || `Foto ${start + idx + 1}`,
+        url,
+        order: Math.min(500, Math.max(0, Number(p.order) || start + idx + 1)),
         aspect: p.aspect,
         photographerPick: Boolean(p.photographerPick),
         clientSelected: Boolean(p.clientSelected),
@@ -400,16 +430,23 @@ export async function createAlbumAdmin(
         clientComment: trimTo(p.clientComment, SCHEMA_LIMITS.CLIENT_COMMENT_MAX),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
+      };
+      batch.set(doc(db, 'albums', albumId, 'photos', photoId), docData);
+      chunkItems.push({ id: photoId, ...docData });
     });
-    try {
-      await batch.commit();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `albums/${albumId}/photos`);
+
+    if (chunkItems.length > 0) {
+      try {
+        await batch.commit();
+        savedItems.push(...chunkItems);
+        onProgress?.(savedItems.length, photos.length);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, `albums/${albumId}/photos`);
+      }
     }
   }
 
-  return albumId;
+  return savedItems;
 }
 
 export async function updateAlbumAdmin(
@@ -427,7 +464,7 @@ export async function updateAlbumAdmin(
   if (patch.status !== undefined) clean.status = patch.status;
   if (patch.sessionCategory !== undefined) clean.sessionCategory = trimTo(patch.sessionCategory, SCHEMA_LIMITS.CATEGORY_MAX) || 'Ensaio';
   if (patch.sessionDate !== undefined) clean.sessionDate = trimTo(patch.sessionDate, SCHEMA_LIMITS.DATE_MAX) || '2026';
-  if (patch.coverUrl !== undefined) clean.coverUrl = trimTo(patch.coverUrl, SCHEMA_LIMITS.URL_MAX);
+  if (patch.coverUrl !== undefined) clean.coverUrl = sanitizeImageUrl(patch.coverUrl);
   if (patch.welcomeText !== undefined) clean.welcomeText = trimTo(patch.welcomeText, SCHEMA_LIMITS.WELCOME_MAX);
   if (patch.introType !== undefined) clean.introType = patch.introType;
   if (patch.introDuration !== undefined) clean.introDuration = Math.min(15, Math.max(3, Number(patch.introDuration) || 5));
@@ -460,7 +497,7 @@ export async function addPhotoAdmin(
   const data = {
     albumId,
     title: trimTo(photo.title, SCHEMA_LIMITS.PHOTO_TITLE_MAX) || 'Fotografia',
-    url: trimTo(photo.url, SCHEMA_LIMITS.URL_MAX),
+    url: sanitizeImageUrl(photo.url),
     order: Math.min(500, Math.max(0, photo.order)),
     aspect: photo.aspect,
     photographerPick: Boolean(photo.photographerPick),
@@ -488,7 +525,7 @@ export async function updatePhotoAdmin(
     updatedAt: serverTimestamp(),
   };
   if (patch.title !== undefined) clean.title = trimTo(patch.title, SCHEMA_LIMITS.PHOTO_TITLE_MAX) || 'Fotografia';
-  if (patch.url !== undefined) clean.url = trimTo(patch.url, SCHEMA_LIMITS.URL_MAX);
+  if (patch.url !== undefined) clean.url = sanitizeImageUrl(patch.url);
   if (patch.order !== undefined) clean.order = Math.min(500, Math.max(0, patch.order));
   if (patch.aspect !== undefined) clean.aspect = patch.aspect;
   if (patch.photographerPick !== undefined) clean.photographerPick = Boolean(patch.photographerPick);

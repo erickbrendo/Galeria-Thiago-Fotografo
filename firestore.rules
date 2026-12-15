@@ -46,6 +46,21 @@ service cloud.firestore {
       return val is string && val.size() == 4 && val.matches('^[0-9]{4}$');
     }
 
+    // Accepts normal URLs/relative paths (1..2000 chars) or uploaded base64 raster image
+    // Data URLs (24..750,000 chars). Only slices the first 24 bytes to stay O(1) and
+    // avoid CEL regex evaluation limits on large base64 payloads.
+    function isValidImageUrl(val) {
+      return val is string && (
+        (val.size() >= 1 && val.size() <= 2000) ||
+        (
+          val.size() >= 24 &&
+          val.size() <= 750000 &&
+          val[0:11] == 'data:image/' &&
+          val[0:24].matches('^data:image/(jpeg|jpg|png|webp|gif|avif);base64,.*')
+        )
+      );
+    }
+
     // -------------------------------------------------------------------------
     // Entity Validation Blueprints (Anti-Update-Gap)
     // -------------------------------------------------------------------------
@@ -70,7 +85,7 @@ service cloud.firestore {
       data.status in ['open', 'submitted', 'delivered'] &&
       data.sessionCategory is string && data.sessionCategory.size() >= 1 && data.sessionCategory.size() <= 60 &&
       data.sessionDate is string && data.sessionDate.size() >= 1 && data.sessionDate.size() <= 40 &&
-      data.coverUrl is string && data.coverUrl.size() >= 1 && data.coverUrl.size() <= 2000 &&
+      isValidImageUrl(data.coverUrl) &&
       data.welcomeText is string && data.welcomeText.size() >= 1 && data.welcomeText.size() <= 2000 &&
       isValidAccessPin(data.accessPin) &&
       data.introType in ['cinematic', 'minimal', 'video'] &&
@@ -102,7 +117,7 @@ service cloud.firestore {
       ]) &&
       isValidId(data.albumId) && data.albumId == albumId &&
       data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
-      data.url is string && data.url.size() >= 1 && data.url.size() <= 2000 &&
+      isValidImageUrl(data.url) &&
       data.order is number && data.order >= 0 && data.order <= 500 &&
       data.aspect in ['landscape', 'portrait', 'square'] &&
       data.photographerPick is bool &&
