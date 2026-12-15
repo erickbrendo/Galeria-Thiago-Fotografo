@@ -126,7 +126,7 @@ export const HomeEntrance: React.FC<HomeEntranceProps> = ({
                 <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
                 <div className="absolute bottom-4 left-5 right-5 text-white">
                   <p className="text-[11px] tracking-widest uppercase text-white/80">
-                    Página 01 · Seleção protegida
+                    Página 01 · Seleção de amostras
                   </p>
                   <h3 className="font-cursive-great text-4xl font-normal mt-0.5">
                     Envio das Amostras
@@ -136,13 +136,13 @@ export const HomeEntrance: React.FC<HomeEntranceProps> = ({
 
               <div className="p-6 sm:p-7 space-y-3">
                 <p className="text-sm text-stone-600 leading-relaxed">
-                  O cliente amplia cada imagem bloqueada para download, marca as fotos escolhidas,
-                  sinaliza favoritas com o coração, visualiza as indicações do fotógrafo e deixa
-                  comentários de tratamento.
+                  O cliente visualiza suas amostras em tela cheia, seleciona as fotos que mais
+                  gostou, sinaliza favoritas com o coração, vê as indicações do fotógrafo e confirma
+                  a seleção para edição final.
                 </p>
                 <div className="flex items-center gap-2 text-xs text-stone-500 pt-1">
                   <Lock className="w-3.5 h-3.5" />
-                  <span>Amostras protegidas · Música romântica · Abertura 5s</span>
+                  <span>Acesso por PIN · Música romântica · Abertura 5s</span>
                 </div>
               </div>
             </div>

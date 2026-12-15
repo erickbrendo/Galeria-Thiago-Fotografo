@@ -1578,7 +1578,7 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                     }
                     className="w-full px-3 py-2 text-sm border border-stone-300 bg-white"
                   >
-                    <option value="proofing">Página de Envio das Amostras (Bloqueado p/ download)</option>
+                    <option value="proofing">Página de Envio das Amostras (Seleção de fotos pelo cliente)</option>
                     <option value="delivery">Página de Entrega Final (Download Máx/Otimizada + ZIP)</option>
                   </select>
                 </div>

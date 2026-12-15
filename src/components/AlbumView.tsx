@@ -7,12 +7,12 @@ import {
   ChevronRight,
   Download,
   Heart,
-  Lock,
   Maximize2,
   MessageSquare,
   Play,
   Send,
   ShieldCheck,
+  Sparkles,
   Square,
   X,
 } from 'lucide-react';
@@ -34,7 +34,6 @@ import {
   SCHEMA_LIMITS,
 } from '../types';
 import { AlbumMusicPlayer } from './AlbumMusicPlayer';
-import { WatermarkedImage } from './WatermarkedImage';
 
 interface AlbumViewProps {
   album: Album;
@@ -123,25 +122,6 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [lightboxIndex, filteredPhotos.length]);
-
-  // Block Ctrl+S / Ctrl+P shortcuts on proofing albums
-  useEffect(() => {
-    if (!isProofing) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && ['s', 'p', 'u'].includes(e.key.toLowerCase())) {
-        e.preventDefault();
-        showToast('As amostras possuem marca d’água e são protegidas contra download e impressão.');
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isProofing]);
-
-  const handleBlockedContext = (e: React.MouseEvent) => {
-    if (!isProofing) return;
-    e.preventDefault();
-    showToast('As amostras possuem marca d’água e estão protegidas contra download sem autorização.');
-  };
 
   const handleToggleSelect = async (photo: AlbumPhoto) => {
     if (isLockedSubmitted) {
@@ -318,9 +298,7 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
 
   return (
     <article
-      className={`min-h-screen pb-32 transition-colors duration-300 ${
-        isProofing ? 'protected-gallery-root' : ''
-      }`}
+      className="min-h-screen pb-32 transition-colors duration-300"
       style={{
         backgroundColor: album.themeBgColor,
         color: album.themeTextColor,
@@ -338,16 +316,12 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
       )}
 
       {/* 1. HORIZONTAL FACEBOOK-STYLE COVER PHOTO */}
-      <section
-        className="relative w-full h-[300px] sm:h-[400px] lg:h-[470px] overflow-hidden bg-stone-900"
-        onContextMenu={handleBlockedContext}
-      >
+      <section className="relative w-full h-[300px] sm:h-[400px] lg:h-[470px] overflow-hidden bg-stone-900">
         {!brokenImages['cover'] ? (
           <img
             src={album.coverUrl}
             alt={`Capa do álbum ${album.title}`}
             referrerPolicy="no-referrer"
-            draggable={false}
             onError={() => setBrokenImages((prev) => ({ ...prev, cover: true }))}
             className="w-full h-full object-cover object-center"
           />
@@ -429,8 +403,8 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs opacity-75">
                 <span className="inline-flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5" />
-                  Amostras bloqueadas para download
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Selecione suas fotos favoritas para edição final
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <CheckSquare className="w-3.5 h-3.5" />
@@ -580,39 +554,19 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
                 >
                   {/* Image container */}
                   <div
-                    className={`relative aspect-[4/3] w-full overflow-hidden bg-stone-100 group cursor-pointer ${
-                      isProofing ? 'protected-photo' : ''
-                    }`}
-                    onContextMenu={handleBlockedContext}
-                    onDragStart={(e) => {
-                      if (isProofing) e.preventDefault();
-                    }}
+                    className="relative aspect-[4/3] w-full overflow-hidden bg-stone-100 group cursor-pointer"
                     onClick={() => setLightboxIndex(idx)}
                   >
                     {!brokenImages[photo.id] ? (
-                      isProofing ? (
-                        <WatermarkedImage
-                          src={photo.url}
-                          alt={photo.title}
-                          watermarkText="THIAGO CARVALHO · AMOSTRA"
-                          objectFit="cover"
-                          onError={() =>
-                            setBrokenImages((prev) => ({ ...prev, [photo.id]: true }))
-                          }
-                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                        />
-                      ) : (
-                        <img
-                          src={photo.url}
-                          alt={photo.title}
-                          referrerPolicy="no-referrer"
-                          draggable={false}
-                          onError={() =>
-                            setBrokenImages((prev) => ({ ...prev, [photo.id]: true }))
-                          }
-                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                        />
-                      )
+                      <img
+                        src={photo.url}
+                        alt={photo.title}
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setBrokenImages((prev) => ({ ...prev, [photo.id]: true }))
+                        }
+                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                      />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-xs text-stone-500 p-4 text-center">
                         {photo.title}
@@ -836,10 +790,7 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
 
       {/* FULL-SCREEN LIGHTBOX VIEWER */}
       {activeLightboxPhoto && lightboxIndex !== null && (
-        <div
-          className="fixed inset-0 z-50 bg-stone-950/95 text-white flex flex-col"
-          onContextMenu={handleBlockedContext}
-        >
+        <div className="fixed inset-0 z-50 bg-stone-950/95 text-white flex flex-col">
           {/* Lightbox Top Bar */}
           <div className="flex items-center justify-between px-4 sm:px-8 h-16 border-b border-white/10 shrink-0">
             <div className="text-xs sm:text-sm text-stone-300 flex items-center gap-3 min-w-0">
@@ -878,31 +829,13 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
               </button>
             )}
 
-            <div
-              className={`relative max-h-full max-w-5xl flex items-center justify-center ${
-                isProofing ? 'protected-photo' : ''
-              }`}
-              onDragStart={(e) => {
-                if (isProofing) e.preventDefault();
-              }}
-            >
-              {isProofing ? (
-                <WatermarkedImage
-                  src={activeLightboxPhoto.url}
-                  alt={activeLightboxPhoto.title}
-                  watermarkText="THIAGO CARVALHO · AMOSTRA"
-                  objectFit="contain"
-                  className="max-h-[70vh] max-w-full object-contain"
-                />
-              ) : (
-                <img
-                  src={activeLightboxPhoto.url}
-                  alt={activeLightboxPhoto.title}
-                  referrerPolicy="no-referrer"
-                  draggable={false}
-                  className="max-h-[70vh] max-w-full object-contain"
-                />
-              )}
+            <div className="relative max-h-full max-w-5xl flex items-center justify-center">
+              <img
+                src={activeLightboxPhoto.url}
+                alt={activeLightboxPhoto.title}
+                referrerPolicy="no-referrer"
+                className="max-h-[70vh] max-w-full object-contain"
+              />
             </div>
 
             {filteredPhotos.length > 1 && (
@@ -1043,7 +976,7 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
                 <CheckSquare className="w-4 h-4" style={{ color: album.themeAccentColor }} />
                 <strong className="tabular-nums">{counts.selected}</strong> de{' '}
                 <span className="tabular-nums">{counts.total}</span> foto(s) selecionada(s) para
-                compra
+                edição
               </span>
               {counts.selected > 0 && filter !== 'selected' && (
                 <button
@@ -1094,7 +1027,8 @@ export const AlbumView: React.FC<AlbumViewProps> = ({
                 Você selecionou <strong className="text-stone-900">{counts.selected}</strong> de{' '}
                 {counts.total} fotografia(s)
                 {counts.favorites > 0 ? ` (${counts.favorites} favorita(s))` : ''}. Ao confirmar, sua
-                seleção será enviada imediatamente para o painel do fotógrafo Thiago Carvalho.
+                seleção será enviada imediatamente para Thiago Carvalho editar e enviar suas fotos
+                finalizadas.
               </p>
             </div>
 
