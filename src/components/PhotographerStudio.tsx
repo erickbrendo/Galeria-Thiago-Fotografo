@@ -11,6 +11,7 @@ import {
   Heart,
   ImagePlus,
   KeyRound,
+  Link2,
   Loader2,
   LogOut,
   Palette,
@@ -267,6 +268,18 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
       setStatusMessage(
         accessPin ? `Link: ${link} · PIN: ${accessPin}` : `Link privado: ${link}`
       );
+    }
+  };
+
+  const handleCopyLinkOnly = async (albumId: string) => {
+    const link = getPrivateAlbumLink(albumId);
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiedId(`link-${albumId}`);
+      setStatusMessage(`Link do álbum copiado: ${link}`);
+      window.setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      setStatusMessage(`Link do álbum: ${link}`);
     }
   };
 
@@ -1078,18 +1091,7 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                           className="w-full h-full object-cover"
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
-                        {album.type === 'delivery' && (
-                        <button
-                          type="button"
-                          onClick={() => handleSwitchAlbumToProofing(album)}
-                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium border border-stone-900 text-stone-900 hover:bg-stone-900 hover:text-white transition-colors cursor-pointer"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Ativar Seleção do Cliente neste Link</span>
-                        </button>
-                      )}
-
-                      {album.type === 'proofing' && album.status === 'submitted' && (
+                        {album.type === 'proofing' && album.status === 'submitted' && (
                           <div className="absolute top-3 left-3 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-emerald-700 text-white shadow-sm">
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>Seleção Concluída</span>
@@ -1189,6 +1191,21 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                           <ExternalLink className="w-4 h-4" />
                         </button>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleCopyLinkOnly(album.id)}
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium border border-stone-300 text-stone-800 hover:border-stone-900 hover:text-stone-950 transition-colors cursor-pointer"
+                      >
+                        {copiedId === `link-${album.id}` ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-700" />
+                        ) : (
+                          <Link2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {copiedId === `link-${album.id}` ? 'Link copiado!' : 'Copiar só o Link'}
+                        </span>
+                      </button>
 
                       {album.type === 'delivery' && (
                         <button
@@ -1580,21 +1597,33 @@ export const PhotographerStudio: React.FC<PhotographerStudioProps> = ({
                   {editingAlbumId ? 'Editar Álbum Privado' : 'Novo Álbum Privado'}
                 </h2>
                 {editingAlbumId && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleCopyLinkAndPin(
-                        editingAlbumId,
-                        draft.accessPin,
-                        draft.clientName,
-                        draft.title
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 text-xs text-stone-700 hover:text-stone-950 underline underline-offset-4 cursor-pointer"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>Copiar Link + PIN ({draft.accessPin})</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyLinkOnly(editingAlbumId)}
+                      className="inline-flex items-center gap-1.5 text-xs text-stone-700 hover:text-stone-950 underline underline-offset-4 cursor-pointer"
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      <span>
+                        {copiedId === `link-${editingAlbumId}` ? 'Link copiado!' : 'Copiar só o Link'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyLinkAndPin(
+                          editingAlbumId,
+                          draft.accessPin,
+                          draft.clientName,
+                          draft.title
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 text-xs text-stone-700 hover:text-stone-950 underline underline-offset-4 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copiar Link + PIN ({draft.accessPin})</span>
+                    </button>
+                  </div>
                 )}
               </div>
 
